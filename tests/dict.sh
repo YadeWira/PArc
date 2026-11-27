@@ -58,7 +58,7 @@ FILES="empty one s32 text prose rnd zeros allbytes caps mix"
 METHODS="dict dict+lzma dict:64m:75%+lzma:96m:normal:16:mc8:lc4 dict:64m:80%+plz:5:96m
  dict:p:64m:80%+lzp:80m:105:d1m:s32:h22:92%+ppmd:13:192m dict:p:128m:75%:l8192:m800:s250+lzp+cm
  dict:p:64m:85%+bwt:m1:8m:32:h20:a dict:p+4x4:ppmd:12 dict:b64kb+ppmd dict:b64kb+lzma
- dict:300000b:100%+cm dict:f:100%"
+ dict:300000b:100%+cm dict:f:100% dict:p:10%+ppmd dict:b200000b:5%+ppmd"
 
 rt() {   # rt <method> <file>
   local m=$1 f=$2

@@ -136,9 +136,11 @@ function ParseDictParams(const Params: TStringArray): TDictParams;
 function ProfileFor(const Tail: string; PFlag: Boolean): TDictProfile;
 function TuneFor(Profile: TDictProfile): TDictTune;
 
-{ Codes a block; False if it is not worth it. Out gets the coded block (after the mode byte). }
-function DictEncodeBlock(Inp: PByte; Len: SizeInt; const Tune: TDictTune; var Out: TBytes;
-  out OutLen: SizeInt): Boolean;
+{ Codes Data[0..Len); False if it is not worth it (or longer than MaxOut). Out gets the coded
+  block (after the mode byte). With capital conversion Data is freed while the block is coded from its converted copy
+  (and given back, the same bytes, when the result is False). }
+function DictEncodeBlock(var Data: TBytes; Len: SizeInt; const Tune: TDictTune; var Out: TBytes;
+  out OutLen: SizeInt; MaxOut: SizeInt): Boolean;
 
 implementation
 
@@ -630,6 +632,29 @@ begin
   Result := j;
 end;
 
+{ the inverse of ConvertCaps: T[0..TLen) back into Dst }
+procedure RestoreCaps(T: PByte; TLen: SizeInt; Dst: PByte; CapB: Byte);
+var
+  i, j: SizeInt;
+begin
+  i := 0;
+  j := 0;
+  while i < TLen do
+  begin
+    if T[i] = CapB then
+    begin
+      Dst[j] := T[i + 1] - 32;
+      Inc(i, 2);
+    end
+    else
+    begin
+      Dst[j] := T[i];
+      Inc(i);
+    end;
+    Inc(j);
+  end;
+end;
+
 { counts the runs (2 bytes or more) of Inp[From..Upto) in Runs }
 procedure ScanRuns(Inp: PByte; Len, From, Upto: SizeInt; Join: Boolean; var Runs: TStrTab);
 var
@@ -653,9 +678,10 @@ begin
   end;
 end;
 
-function DictEncodeBlock(Inp: PByte; Len: SizeInt; const Tune: TDictTune; var Out: TBytes;
-  out OutLen: SizeInt): Boolean;
+function DictEncodeBlock(var Data: TBytes; Len: SizeInt; const Tune: TDictTune; var Out: TBytes;
+  out OutLen: SizeInt; MaxOut: SizeInt): Boolean;
 var
+  Inp: PByte;
   Freq: array[0..255] of SizeInt;
   CodeB: array[0..255] of Byte;
   IsEsc: array[0..255] of Boolean;
@@ -973,6 +999,7 @@ begin
   Result := False;
   OutLen := 0;
   if Len < MIN_BLOCK then Exit;
+  Inp := @Data[0];
   OrigLen := Len;
   CapB := -1;
   if Tune.Caps then
@@ -989,8 +1016,10 @@ begin
       SetLength(CapT, Len + k);
       Len := ConvertCaps(Inp, Len, @CapT[0], CapB);
       Inp := @CapT[0];
+      Data := nil;                     // (given back by the finally below if the block is stored)
     end;
   end;
+  try
   MaxL := Tune.MaxL;
   Join := Tune.Join;
   Thr1 := 0;
@@ -1181,7 +1210,14 @@ begin
   if j <> CodedStart then Move(Out[CodedStart], Out[j], L);
   n := j + L;
   OutLen := n;
-  Result := n + 1 < OrigLen;
+  Result := (n + 1 < OrigLen) and (n <= MaxOut);
+  finally
+    if (CapB >= 0) and not Result then
+    begin
+      SetLength(Data, OrigLen);
+      RestoreCaps(@CapT[0], Len, @Data[0], CapB);
+    end;
+  end;
 end;
 
 { ---------------- encoder stage ---------------- }
@@ -1219,11 +1255,10 @@ begin
   Pr := FPar.Profile;
   if Pr = dpAuto then Pr := ProfileFor('', FPar.PFlag);
   Tu := TuneFor(Pr);
-  Ok := DictEncodeBlock(@FIn[0], FInLen, Tu, FOut, OutLen);
   // MinCompression: the coded block must be at most N % of the input (more for the profiles
   // whose dictionaries replace less)
-  if Ok and (Int64(OutLen) * 100 > Int64(FInLen) * Min(100, FPar.MinCompression + Tu.GateAdd)) then
-    Ok := False;
+  Ok := DictEncodeBlock(FIn, FInLen, Tu, FOut, OutLen,
+    (Int64(FInLen) * Min(100, FPar.MinCompression + Tu.GateAdd)) div 100);
   if Ok then
   begin
     H[n] := 1; Inc(n);
