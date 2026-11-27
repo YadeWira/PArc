@@ -1,16 +1,20 @@
 { dict: dictionary preprocessor for text (PArc's own code, MIT; nothing from FreeArc).
 
   Frequent strings of a block are replaced by codes of one or two bytes taken from byte values
-  the block does not use (or uses rarely: those are then escaped), so the back end (LZMA, PPMd,
-  BWT, CM) sees shorter text with the same structure. The dictionary is built per block and
-  sent in front of it. The decoder only expands codes; every choice is the encoder's.
+  the block does not use (or uses rarely: those are then escaped), so the back end (LZMA, plz,
+  PPMd, CM, BWT) sees shorter text with the same structure. The dictionary is built per block
+  and sent in front of it. The decoder only expands codes; every choice is the encoder's.
 
   Encoder, per block (default 64 MB, `b<mem>`):
+   0. Capital conversion (PPMd profile): a word starting with A..Z then a..z (no letter before)
+      becomes CAP + the word in lower case, CAP being a byte value the block does not use.
    1. Runs: the block is cut into runs of blank bytes (space, tab, CR, LF, NUL) and runs of the
-      other bytes (at most 255 bytes; longer runs are cut). Entries never cross a run boundary.
-      Distinct runs are counted in a hash table.
-   2. Candidates: the prefixes of the distinct runs, counted with the runs' counts (a prefix is
-      only extended while it has been seen at least twice, so unique strings cost little).
+      other bytes (at most 255 bytes; the LZ profiles give a single space to the word after it).
+      Entries never cross a run boundary. The distinct runs of the block (or of 32 chunks of
+      1 MB spread over it, when it is larger) are counted in a hash table.
+   2. Candidates: the prefixes of the distinct runs, counted with the runs' counts (all of them
+      for runs seen WholeMin times; else a string grows by one byte each time it is seen again,
+      so unique text costs little).
    3. Selection, then rounds: the entries with the best score go to one-byte codes, the next ones
       to two-byte codes (a prefix byte and any byte). The score of a string seen n times with
       length L is n * min(L - c1, cap) - dc * L for one-byte codes and n * (L - c2) - dc * L for
@@ -22,22 +26,25 @@
    4. Code bytes in increasing order go to the one-byte entries in byte order, the prefixes go to
       the two-byte entries in byte order (so codes and prefixes group strings that begin alike,
       which the back end can use as context).
-   5. The block is written by copying each run's coding (cached per distinct run seen twice).
-   The parameters depend on the back end that follows dict in the method chain (LZ, context
-   model or BWT): see ProfileFor. A block that does not shrink to N % (`N%`) is stored.
-  Integer arithmetic only, single-threaded: the output does not depend on the platform or the
-  thread count.
+   5. The block is coded run by run, greedy longest match over a trie of the entries.
+   The parameters depend on the back end that follows dict in the method chain (TuneFor, picked
+   by ProfileFor from the stages after dict). A block that does not shrink to N % (`N%`, plus
+   GateAdd for the lighter profiles) is stored.
+  Integer arithmetic only, single-threaded: the output does not depend on the platform, the
+  thread count or the write sizes.
 
-  Stream (version 3, docs/formato/FORMATO-PARC.md §6.x): U8 version (3), then blocks until the
+  Stream (version 3, docs/formato/FORMATO-PARC.md §6.14): U8 version (3), then blocks until the
   end of the stream: VInt Len (1..block size), U8 mode: 0 = stored (Len bytes); 1 = coded:
-    U8 N1 (one-byte codes), U8 NP (prefixes), U8 flags (bit 0: escape code present), the code
-    bytes (N1 one-byte codes, NP prefixes, then the escape), VInt NW2 (two-byte entries,
+    U8 N1 (one-byte codes), U8 NP (prefixes), U8 flags (bit 0: escape code present, bit 1:
+    capital conversion), the code bytes (N1 one-byte codes, NP prefixes, then the escape); with
+    bit 1, U8 CAP and VInt TLen (the length with the CAP bytes); VInt NW2 (two-byte entries,
     <= NP * 256), VInt DictLen, DictLen bytes: the N1 + NW2 entries, each U8 shared bytes with
     the previous entry of its group (0 for the first one of each group), U8 new bytes (>= 1,
     shared + new = 2..255), the new bytes; VInt CodedLen, CodedLen bytes of coded text:
     a one-byte code stands for its entry, a prefix p and a byte b for two-byte entry
     N1 + index(p) * 256 + b, the escape and a byte for that byte, any other byte for itself.
-    The decoded block must be exactly Len bytes. }
+    The decoded text must be exactly TLen bytes; then CAP + a..z becomes A..Z and the block must
+    be exactly Len bytes. }
 unit parc_dict;
 
 {$mode objfpc}{$H+}
