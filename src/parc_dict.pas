@@ -1370,7 +1370,8 @@ begin
       if k > FPar.BlockSize then k := FPar.BlockSize;
       if k > Length(FIn) then SetLength(FIn, k);
     end;
-    k := Length(FIn) - FInLen;
+    // (FIn may be longer than the block: the capital-converted buffer of the last block)
+    k := Min(SizeInt(Length(FIn)), FPar.BlockSize) - FInLen;
     if k > Count then k := Count;
     Move(Buf^, FIn[FInLen], k);
     Inc(FInLen, k);
