@@ -443,6 +443,13 @@ Status (what this branch does and does not achieve):
   -m4 (+0.2 %), ties -m5/-m9 and wins -mxx (−0.2 %). The profiles are fitted to the three sets
   above and do not generalise fully: markup-heavy text is where the old filter is still better.
 
+Tests (2026-11-27, linux64, `PARC_THREADS=4`): the whole suite (`tests/*.sh` but `fixes.sh`)
+passes; `bench_vs_freearc.sh` needs `ARC_EXE` (not run). `tests/dict.sh` 169 ok (it found a bug
+fixed on the way: after a capital-converted block the stage could overrun the next block);
+`filters_cross.sh` 180 ok (dict bytes identical on linux64/-noasm, linux32, linuxarm64, win64,
+win32); `determinism.sh` 67 ok; `thread_budget.py` 83 ok, 1 failure (`srep -s-` at N=3), which
+main `a05b8a6` also fails on this machine (2–3 failures there: that one and `-m3 -s-`).
+
 What is left (for whoever resumes this):
 
 1. -m3 (dict + bwt) at T1 on text/prose: no profile found that beats the old filter; possible
