@@ -55,7 +55,7 @@ const
   DICT_MAX_ENTRY = 255;
 
 type
-  TDictProfile = (dpAuto, dpLz, dpCm, dpBwt);
+  TDictProfile = (dpAuto, dpLz, dpCm, dpBwt, dpFastLz, dpMix);
 
   TDictParams = record
     BlockSize: SizeInt;
@@ -215,20 +215,26 @@ end;
 
 function ProfileFor(const Tail: string; PFlag: Boolean): TDictProfile;
 var
-  Stages: TStringArray;
-  k: Integer;
+  Stages, Tok: TStringArray;
+  k, j: Integer;
   nm: string;
 begin
   Stages := LowerCase(Tail).Split(['+']);
-  // the last stage that codes (filters in between do not change the kind)
+  // the last stage that codes (filters in between do not change the kind; inside 4x4 the
+  // inner method counts)
   for k := High(Stages) downto 0 do
   begin
-    nm := Stages[k];
-    if Pos(':', nm) > 0 then nm := Copy(nm, 1, Pos(':', nm) - 1);
-    if (nm = 'ppmd') or (nm = 'xppmd') or (nm = 'cm') then Exit(dpCm);
-    if (nm = 'bwt') then Exit(dpBwt);
-    if (nm = 'lzma') or (nm = 'plz') or (nm = 'eplz') or (nm = 'lz4') or (nm = '4x4') or
-       (nm = 'storing') then Exit(dpLz);
+    Tok := Stages[k].Split([':']);
+    for j := 0 to High(Tok) do
+    begin
+      nm := Tok[j];
+      if (nm = 'ppmd') or (nm = 'xppmd') then Exit(dpCm);
+      if nm = 'cm' then Exit(dpMix);
+      if nm = 'bwt' then Exit(dpBwt);
+      if (nm = 'plz') or (nm = 'eplz') or (nm = 'lz4') then Exit(dpFastLz);
+      if (nm = 'lzma') or (nm = 'storing') then Exit(dpLz);
+      if (j = 0) and (nm <> '4x4') then Break;
+    end;
   end;
   if PFlag then Result := dpCm else Result := dpLz;
 end;
@@ -268,43 +274,56 @@ end;
 
 function TuneFor(Profile: TDictProfile): TDictTune;
 begin
-  // LZ back ends: many entries (up to 128 groups of two-byte codes), a space joins the word
-  // after it, one-byte codes by frequency more than by length
+  // LZMA: many entries (up to 128 groups of two-byte codes), a space joins the word after it,
+  // one-byte codes by frequency more than by length, few rare byte values given away
   Result.NP := 128;
   Result.C1 := 256;
   Result.C2 := 3 * 256;
-  Result.CapL := 4 * 256;
+  Result.CapL := 3 * 256;
   Result.CapL2 := MaxInt div 4;
   Result.DC := 77;
-  Result.RareDiv := 26000;
+  Result.RareDiv := 120000;
   Result.MaxL := 64;
-  Result.Rounds := 0;
+  Result.Rounds := 1;
   Result.Min1 := 2;
   Result.Min2 := 2;
-  Result.MinWt := 2;
+  Result.MinWt := 3;
   Result.Join := True;
   Result.Caps := False;
   Result.GateAdd := 0;
   case Profile of
     dpCm:
       begin
-        // context models: few two-byte codes, one-byte codes by frequency, capital conversion,
-        // two rounds of re-parsing
+        // PPMd: few two-byte codes, capital conversion, spaces stay apart
         Result.NP := 4;
-        Result.CapL := 384;
-        Result.DC := 77;
-        Result.Rounds := 2;
+        Result.CapL := 4 * 256;
+        Result.RareDiv := 26000;
         Result.Join := False;
         Result.Caps := True;
         Result.GateAdd := 15;
       end;
+    dpMix:
+      begin
+        // cm: as PPMd, without capital conversion
+        Result.NP := 4;
+        Result.CapL := 4 * 256;
+        Result.RareDiv := 60000;
+        Result.Join := False;
+        Result.GateAdd := 15;
+      end;
     dpBwt:
       begin
-        // BWT: a light dictionary, only very frequent strings (one-byte codes)
-        Result.NP := 0;
-        Result.CapL := 16 * 256;
-        Result.Min1 := 131072;
+        Result.NP := 16;
+        Result.CapL := 4 * 256;
+        Result.RareDiv := 26000;
         Result.GateAdd := 15;
+      end;
+    dpFastLz:
+      begin
+        // plz/lz4: fewer two-byte codes, cheaper one-byte codes
+        Result.NP := 32;
+        Result.C1 := 384;
+        Result.RareDiv := 60000;
       end;
   end;
   TuneEnv(Result);
