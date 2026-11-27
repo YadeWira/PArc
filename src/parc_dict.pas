@@ -147,8 +147,9 @@ function ParseDictParams(const Params: TStringArray): TDictParams;
 function ProfileFor(const Tail: string; PFlag: Boolean): TDictProfile;
 function TuneFor(Profile: TDictProfile): TDictTune;
 
-{ Codes Data[0..Len); False if it is not worth it (or longer than MaxOut). C gets the coded
-  block (after the mode byte). With capital conversion Data is freed while the block is coded from its converted copy
+{ Codes Data[0..Len); False if it is not worth it (or longer than MaxOut). When True, the coded
+  block (after the mode byte), C.Total bytes, is at the start of Data (which then may be another
+  buffer). With capital conversion Data is freed while the block is coded from its converted copy
   (and given back, the same bytes, when the result is False). }
 function DictEncodeBlock(var Data: TBytes; Len: SizeInt; const Tune: TDictTune; var C: TDictCoded;
   MaxOut: SizeInt): Boolean;
@@ -1273,6 +1274,20 @@ begin
   // chunks of an earlier, larger block are freed
   for k := C.N to High(C.Chunks) do C.Chunks[k] := nil;
   Result := (C.Total + 1 < OrigLen) and (C.Total <= MaxOut);
+  if Result then
+  begin
+    // the coded block, contiguous, into the buffer of the input (no longer needed; with
+    // capital conversion, the converted copy's), so the next stage gets it in one write
+    if CapB >= 0 then Data := CapT;
+    Move(C.Hdr[0], Data[0], C.HdrLen);
+    k := C.HdrLen;
+    for i := 0 to C.N - 1 do
+    begin
+      Move(C.Chunks[i][0], Data[k], C.Lens[i]);
+      Inc(k, C.Lens[i]);
+      C.Chunks[i] := nil;
+    end;
+  end;
   finally
     if (CapB >= 0) and not Result then
     begin
@@ -1325,9 +1340,8 @@ begin
   begin
     H[n] := 1; Inc(n);
     Emit(@H[0], n);
-    Emit(@FCoded.Hdr[0], FCoded.HdrLen);
-    for k := 0 to FCoded.N - 1 do
-      if FCoded.Lens[k] > 0 then Emit(@FCoded.Chunks[k][0], FCoded.Lens[k]);
+    // (the coded block is in FIn now)
+    Emit(@FIn[0], FCoded.Total);
   end
   else
   begin
