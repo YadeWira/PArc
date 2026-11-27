@@ -42,8 +42,10 @@ which files go together) is fine; porting the code is not.
 | `src/parc_console.pas:28-40` | output format (thousand separators, timing line) | behaviour | low | keep |
 | `src/parc_volume.pas`, `parc_stream.pas`, `parc_outstream.pas`, `parc_progress.pas`, `parc_strmap.pas`, `parc_os.pas`, `parc_crc.pas`, `parc_rs.pas`, `parc_crypt.pas`, `parc_aes.pas`, `parc_chacha.pas`, `parc_blake2.pas` | — | own code / specs | none | — |
 
-Codecs and policy (outside this audit, listed for completeness): `parc_dict.pas`/`parc_dictenc.pas`
-(Dict port, high) remain. **Done** (2026-11-26): `parc_srep.pas` (SREP 3.93 port) was deleted;
+Codecs and policy (outside this audit, listed for completeness): **Done** (2026-11-27, branch of
+the dict round 4): `parc_dictenc.pas` (Dict encoder port) was deleted and `parc_dict.pas` is
+PArc's own dictionary preprocessor (stream v3, FORMATO-PARC §6.14; results and the cells it does
+not win in ESTADO.md). **Done** (2026-11-26): `parc_srep.pas` (SREP 3.93 port) was deleted;
 `srep` is now OSREP -m6 (MIT, vendored in `src/osrep/`, glue in `parc_osrep.pas`, FORMATO-PARC
 §6.13). **Done** (main `313a124`): the LZMA encoder without FreeArc's `fast` additions (`parc_lzmaenc.pas`, own `ht4`
 row finder and parser, FORMATO-PARC §6.11); the policy layer — own preset and file group tables
@@ -90,5 +92,6 @@ deleted), own canonical methods and limits (`parc_canon.pas`), own data-type det
   "Ported codecs" row; source headers that say "port de"/"como FreeArc" (reword to describe the
   behaviour only).
 - `parc_presets_data.inc` (FreeArc's `arc.ini`/`arc.groups` text) is already gone (main
-  `313a124`) and SREP is replaced by OSREP (2026-11-26). What is left before the switch: Dict (codec) and the notices/LICENSE steps above (the container
-  and recovery layouts are done, 2026-11-26).
+  `313a124`) and SREP is replaced by OSREP (2026-11-26). What is left before the switch: the
+  notices/LICENSE steps above (Dict is replaced in the dict round 4 branch, 2026-11-27; the
+  container and recovery layouts are done, 2026-11-26).
