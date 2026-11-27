@@ -431,7 +431,7 @@ begin
     s := (s + 1) and T.Mask;
   until False;
   if T.N >= T.MaxN then Exit(-1);
-  if T.N * 2 >= SizeInt(T.Mask) + 1 then
+  if T.N * 4 >= 3 * (SizeInt(T.Mask) + 1) then          // (load at most 3/4)
   begin
     STRehash(T);
     s := h and T.Mask;
@@ -439,7 +439,7 @@ begin
   end;
   if T.N = Length(T.Off) then
   begin
-    k := 2 * T.N;
+    k := T.N + T.N div 2;
     if k > T.MaxN then k := T.MaxN;
     SetLength(T.Off, k); SetLength(T.Ln, k);
     SetLength(T.Val, k);
