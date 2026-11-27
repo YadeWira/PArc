@@ -289,7 +289,7 @@ begin
   Result.CandK := 1024;
   Result.WholeMin := 4;
   Result.NPDiv := 2;
-  Result.MoreRare := False;
+  Result.MoreRare := True;
   case Profile of
     dpCm:
       begin
@@ -333,6 +333,7 @@ begin
         Result.RareDiv := 60000;
         Result.Rounds := 1;
         Result.Join := True;
+        Result.MoreRare := False;
       end;
   end;
 end;
