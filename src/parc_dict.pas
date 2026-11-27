@@ -93,6 +93,17 @@ type
     WholeMin: Integer;         // runs seen this often give all their prefixes at once
   end;
 
+  { A coded block: header and entries in Hdr, the coded text in chunks of up to 1 MB (so the
+    encoder never holds a second copy of the block). }
+  TDictCoded = record
+    Hdr: TBytes;
+    HdrLen: SizeInt;
+    Chunks: array of TBytes;
+    Lens: array of SizeInt;
+    N: SizeInt;
+    Total: SizeInt;                // HdrLen + the chunks' bytes
+  end;
+
   TDictStage = class(TInStage)
   private
     FBlockSize: SizeInt;
@@ -111,7 +122,7 @@ type
   private
     FPar: TDictParams;
     FIn: array of Byte;
-    FOut: TBytes;
+    FCoded: TDictCoded;
     FInLen: SizeInt;
     FHeaderDone: Boolean;
     procedure FlushBlock;
@@ -136,11 +147,11 @@ function ParseDictParams(const Params: TStringArray): TDictParams;
 function ProfileFor(const Tail: string; PFlag: Boolean): TDictProfile;
 function TuneFor(Profile: TDictProfile): TDictTune;
 
-{ Codes Data[0..Len); False if it is not worth it (or longer than MaxOut). Out gets the coded
+{ Codes Data[0..Len); False if it is not worth it (or longer than MaxOut). C gets the coded
   block (after the mode byte). With capital conversion Data is freed while the block is coded from its converted copy
   (and given back, the same bytes, when the result is False). }
-function DictEncodeBlock(var Data: TBytes; Len: SizeInt; const Tune: TDictTune; var Out: TBytes;
-  out OutLen: SizeInt; MaxOut: SizeInt): Boolean;
+function DictEncodeBlock(var Data: TBytes; Len: SizeInt; const Tune: TDictTune; var C: TDictCoded;
+  MaxOut: SizeInt): Boolean;
 
 implementation
 
@@ -151,6 +162,7 @@ const
   MAX_RUN = 255;
   MIN_BLOCK = 64;
   DEC_CHUNK = 1 shl 16;
+  CODE_CHUNK = 1 shl 20;
 
 
 var
@@ -678,8 +690,8 @@ begin
   end;
 end;
 
-function DictEncodeBlock(var Data: TBytes; Len: SizeInt; const Tune: TDictTune; var Out: TBytes;
-  out OutLen: SizeInt; MaxOut: SizeInt): Boolean;
+function DictEncodeBlock(var Data: TBytes; Len: SizeInt; const Tune: TDictTune; var C: TDictCoded;
+  MaxOut: SizeInt): Boolean;
 var
   Inp: PByte;
   Freq: array[0..255] of SizeInt;
@@ -694,7 +706,7 @@ var
   EMask: QWord;
   NNodes: SizeInt;
   Cand2: array of LongInt;             // first two bytes: candidate index + 1 (0 = none yet)
-  i, j, k, L, n, r, t, Lim, MaxL, MaxLCh: SizeInt;
+  i, j, k, L, n, r, t, MaxL, MaxLCh: SizeInt;
   Sel1, Sel2: array of LongInt;        // chosen entries (indices into Cand)
   NSel1, NSel2: SizeInt;
   Sc: TScoreArr;
@@ -708,7 +720,7 @@ var
   ET: TEntryText;
   Codes1: array[0..255] of Byte;
   Pref: array[0..255] of Byte;
-  DictStart, DictLen, CodedStart, Need: SizeInt;
+  DictStart, DictLen, Need: SizeInt;
   w, pw: LongInt;
 
   { the trie of the chosen entries (entry x = Ids[x]) }
@@ -997,7 +1009,9 @@ var
 
 begin
   Result := False;
-  OutLen := 0;
+  C.HdrLen := 0;
+  C.N := 0;
+  C.Total := 0;
   if Len < MIN_BLOCK then Exit;
   Inp := @Data[0];
   OrigLen := Len;
@@ -1130,27 +1144,8 @@ begin
     BuildChosen(N1 + NW2, Sel1);
   end;
 
-  // 4. output: header, dictionary, coded text (the coded text must be shorter than the block)
-  Need := OrigLen + 4096 + 2 * MAX_RUN + (N1 + NW2) * (DICT_MAX_ENTRY + 2);
-  if Length(Out) < Need then
-  begin
-    Out := nil;
-    SetLength(Out, Need);
-  end;
-  n := 0;
-  Out[n] := N1; Inc(n);
-  Out[n] := NP; Inc(n);
-  Out[n] := Ord(Esc >= 0) or (Ord(CapB >= 0) shl 1); Inc(n);
-  for i := 0 to N1 - 1 do begin Out[n] := Codes1[i]; Inc(n); end;
-  for i := 0 to NP - 1 do begin Out[n] := Pref[i]; Inc(n); end;
-  if Esc >= 0 then begin Out[n] := Esc; Inc(n); end;
-  if CapB >= 0 then
-  begin
-    Out[n] := CapB; Inc(n);
-    PutVInt(Out, n, Len);              // the length before the capitals are restored
-  end;
-  PutVInt(Out, n, NW2);
-  // dictionary size first (front-coded within each group)
+  // 4. output: header and entries in C.Hdr, the coded text in C.Chunks
+  // the entries' size first (front-coded within each group)
   DictLen := 0;
   for i := 0 to N1 + NW2 - 1 do
   begin
@@ -1164,7 +1159,26 @@ begin
     end;
     Inc(DictLen, 2 + Cand.Ln[w] - k);
   end;
-  PutVInt(Out, n, DictLen);
+  Need := 600 + DictLen;
+  if Length(C.Hdr) < Need then
+  begin
+    C.Hdr := nil;
+    SetLength(C.Hdr, Need);
+  end;
+  n := 0;
+  C.Hdr[n] := N1; Inc(n);
+  C.Hdr[n] := NP; Inc(n);
+  C.Hdr[n] := Ord(Esc >= 0) or (Ord(CapB >= 0) shl 1); Inc(n);
+  for i := 0 to N1 - 1 do begin C.Hdr[n] := Codes1[i]; Inc(n); end;
+  for i := 0 to NP - 1 do begin C.Hdr[n] := Pref[i]; Inc(n); end;
+  if Esc >= 0 then begin C.Hdr[n] := Esc; Inc(n); end;
+  if CapB >= 0 then
+  begin
+    C.Hdr[n] := CapB; Inc(n);
+    PutVInt(C.Hdr, n, Len);            // the length before the capitals are restored
+  end;
+  PutVInt(C.Hdr, n, NW2);
+  PutVInt(C.Hdr, n, DictLen);
   DictStart := n;
   for i := 0 to N1 + NW2 - 1 do
   begin
@@ -1176,41 +1190,61 @@ begin
       while (k < Cand.Ln[w] - 1) and (k < Cand.Ln[pw]) and
             (Inp[Cand.Off[w] + k] = Inp[Cand.Off[pw] + k]) do Inc(k);
     end;
-    Out[n] := k; Inc(n);
-    Out[n] := Cand.Ln[w] - k; Inc(n);
-    Move(Inp[Cand.Off[w] + k], Out[n], Cand.Ln[w] - k);
+    C.Hdr[n] := k; Inc(n);
+    C.Hdr[n] := Cand.Ln[w] - k; Inc(n);
+    Move(Inp[Cand.Off[w] + k], C.Hdr[n], Cand.Ln[w] - k);
     Inc(n, Cand.Ln[w] - k);
   end;
   if n - DictStart <> DictLen then Exit;
+  if n >= OrigLen then Exit;
   // the tables of the selection are not needed any more
   Runs.Off := nil; Runs.Ln := nil; Runs.Val := nil; Runs.Aux := nil; Runs.Slot := nil;
   Cand.Val := nil; Cand.Aux := nil; Cand.Slot := nil; Cand.Off := nil; Cand.Ln := nil;
   ET.Off := nil; ET.Ln := nil;
   Sc := nil; Taken := nil; Cand2 := nil;
-  // coded text: every run parsed with the chosen entries
-  CodedStart := n + 10;                // room for the VInt CodedLen
-  n := CodedStart;
-  Lim := Length(Out) - 2 * MAX_RUN - 16;
+  // coded text: every run parsed with the chosen entries, into chunks of 1 MB
+  C.N := 0;
+  L := 0;                              // coded bytes in the finished chunks
   i := 0;
-  Dp := @Out[n];
-  DLim := @Out[Lim];
+  Dp := nil;
+  DLim := nil;
   while i < Len do
   begin
     if (i and $FFFFF) = 0 then CheckCancel;
-    if Dp >= DLim then Exit;
+    if Dp >= DLim then
+    begin
+      if C.N > 0 then
+      begin
+        C.Lens[C.N - 1] := Dp - @C.Chunks[C.N - 1][0];
+        Inc(L, C.Lens[C.N - 1]);
+        if n + L >= OrigLen then Exit;
+      end;
+      if C.N = Length(C.Chunks) then
+      begin
+        SetLength(C.Chunks, C.N + 16);
+        SetLength(C.Lens, C.N + 16);
+      end;
+      if Length(C.Chunks[C.N]) < CODE_CHUNK then SetLength(C.Chunks[C.N], CODE_CHUNK);
+      Dp := @C.Chunks[C.N][0];
+      DLim := Dp + CODE_CHUNK - 2 * MAX_RUN - 16;
+      Inc(C.N);
+    end;
     j := RunEndAt(Inp, i, Len, Join);
     CodeRunTo(i, j, Dp);
     i := j;
   end;
-  n := Dp - @Out[0];
-  L := n - CodedStart;
-  if n - DictStart - DictLen > OrigLen then Exit;
-  j := DictStart + DictLen;
-  PutVInt(Out, j, L);
-  if j <> CodedStart then Move(Out[CodedStart], Out[j], L);
-  n := j + L;
-  OutLen := n;
-  Result := (n + 1 < OrigLen) and (n <= MaxOut);
+  if C.N > 0 then
+  begin
+    C.Lens[C.N - 1] := Dp - @C.Chunks[C.N - 1][0];
+    Inc(L, C.Lens[C.N - 1]);
+  end;
+  // the coded length, after the entries
+  PutVInt(C.Hdr, n, L);
+  C.HdrLen := n;
+  C.Total := n + L;
+  // chunks of an earlier, larger block are freed
+  for k := C.N to High(C.Chunks) do C.Chunks[k] := nil;
+  Result := (C.Total + 1 < OrigLen) and (C.Total <= MaxOut);
   finally
     if (CapB >= 0) and not Result then
     begin
@@ -1237,7 +1271,7 @@ end;
 procedure TDictEncStage.FlushBlock;
 var
   H: TBytes;
-  n, OutLen: SizeInt;
+  n, k: SizeInt;
   Ok: Boolean;
   Pr: TDictProfile;
   Tu: TDictTune;
@@ -1257,13 +1291,15 @@ begin
   Tu := TuneFor(Pr);
   // MinCompression: the coded block must be at most N % of the input (more for the profiles
   // whose dictionaries replace less)
-  Ok := DictEncodeBlock(FIn, FInLen, Tu, FOut, OutLen,
+  Ok := DictEncodeBlock(FIn, FInLen, Tu, FCoded,
     (Int64(FInLen) * Min(100, FPar.MinCompression + Tu.GateAdd)) div 100);
   if Ok then
   begin
     H[n] := 1; Inc(n);
     Emit(@H[0], n);
-    Emit(@FOut[0], OutLen);
+    Emit(@FCoded.Hdr[0], FCoded.HdrLen);
+    for k := 0 to FCoded.N - 1 do
+      if FCoded.Lens[k] > 0 then Emit(@FCoded.Chunks[k][0], FCoded.Lens[k]);
   end
   else
   begin
