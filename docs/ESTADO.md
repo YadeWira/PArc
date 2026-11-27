@@ -2287,7 +2287,8 @@ bash tests/4x4.sh                 # 4x4: inner plz/lz4/lzma/ppmd, 1/4/8 hilos, r
 bash tests/plz_cross.sh           # plz: mismos bytes en linux64/linux32/linuxarm64 (QEMU)/win64/win32 (Wine)
 bash tests/delta.sh               # delta: tablas sintéticas de cada formato, trozos al azar, asm == Pascal, dañados
 bash tests/lzp.sh                 # lzp: parámetros de los presets y extremos, trozos al azar, dañados
-bash tests/filters_cross.sh       # delta/lzp: mismos bytes en linux64/linux32/linuxarm64/win64/win32
+bash tests/dict.sh                # dict: perfiles por back end, extremos, trozos al azar, dañados, presets
+bash tests/filters_cross.sh       # delta/lzp/dispack/bwt/dict: mismos bytes en linux64/linux32/linuxarm64/win64/win32
 bash tests/mmtta.sh               # tta/mm: detección, ida y vuelta en todos los niveles, trozos al azar, C con y sin SIMD, dañados, presets
 bash tests/mmtta_cross.sh         # tta/mm: mismos bytes en linux64/linux32/linuxarm64 (QEMU)/win64/win32 (Wine)
 bash tests/cm_cross.sh            # cm: mismos bytes en linux64 (SSE2 y C)/linux32/linuxarm64 (NEON)/win64/win32

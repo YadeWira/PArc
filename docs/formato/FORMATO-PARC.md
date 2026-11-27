@@ -1070,7 +1070,7 @@ block size), `U8 mode`. `VInt` is LEB128 (bit 7 = more).
 Entries: N1 one-byte entries, then NW2 two-byte entries, each `U8 shared` (bytes shared with the
 previous entry of its group; 0 for the first entry of each group and at most the previous entry's
 length), `U8 new` (≥ 1), the new bytes; 2 ≤ shared + new ≤ 255. The entries must use exactly
-DictLen bytes.
+DictLen bytes (DictLen ≤ 257·(N1 + NW2) and ≤ Len + 2·(N1 + NW2)).
 
 Coded text, byte by byte: the i-th one-byte code stands for entry i; the j-th prefix and the next
 byte b for entry N1 + 256·j + b (it must exist); the escape and the next byte for that byte; any
