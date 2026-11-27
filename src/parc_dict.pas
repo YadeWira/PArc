@@ -163,6 +163,8 @@ const
   MIN_BLOCK = 64;
   DEC_CHUNK = 1 shl 16;
   CODE_CHUNK = 1 shl 20;
+  MIN_CODES = 32;
+  RARE_DIV2 = 800;
 
 
 var
@@ -695,6 +697,7 @@ function DictEncodeBlock(var Data: TBytes; Len: SizeInt; const Tune: TDictTune; 
 var
   Inp: PByte;
   Freq: array[0..255] of SizeInt;
+  ByCnt: array[0..255] of Byte;
   CodeB: array[0..255] of Byte;
   IsEsc: array[0..255] of Boolean;
   NCodes, NFree, NP, N1Max, N2Max, N1, NW2, Esc, RareThr: SizeInt;
@@ -1043,14 +1046,39 @@ begin
   //    themselves); one of them is kept for the escape
   FillChar(Freq, SizeOf(Freq), 0);
   for i := 0 to Len - 1 do Inc(Freq[Inp[i]]);
+  // byte values by count (then value)
+  for i := 0 to 255 do ByCnt[i] := i;
+  for i := 1 to 255 do
+  begin
+    t := ByCnt[i];
+    j := i - 1;
+    while (j >= 0) and (Freq[ByCnt[j]] > Freq[t]) do begin ByCnt[j + 1] := ByCnt[j]; Dec(j); end;
+    ByCnt[j + 1] := t;
+  end;
   RareThr := Len div Tune.RareDiv;
   NCodes := 0;
   for i := 0 to 255 do
     if Freq[i] = 0 then begin CodeB[NCodes] := i; Inc(NCodes); end;
   NFree := NCodes;
-  for i := 1 to RareThr do
-    for j := 0 to 255 do
-      if (Freq[j] = i) and (j <> CapB) then begin CodeB[NCodes] := j; Inc(NCodes); end;
+  for i := 0 to 255 do
+    if (Freq[ByCnt[i]] > 0) and (Freq[ByCnt[i]] <= RareThr) and (ByCnt[i] <> CapB) then
+    begin
+      CodeB[NCodes] := ByCnt[i];
+      Inc(NCodes);
+    end;
+  // a block that uses (almost) every byte value: the rarest ones up to Len / RareDiv2, when
+  // that gives at least a few codes
+  if NCodes < MIN_CODES then
+  begin
+    RareThr := Len div RARE_DIV2;
+    for i := 0 to 255 do
+      if (NCodes < 2 * MIN_CODES) and (Freq[ByCnt[i]] > Len div Tune.RareDiv) and
+         (Freq[ByCnt[i]] <= RareThr) and (ByCnt[i] <> CapB) then
+      begin
+        CodeB[NCodes] := ByCnt[i];
+        Inc(NCodes);
+      end;
+  end;
   // the escape: the last unused value if there is one, else the rarest value (only needed if
   // a rare value becomes a code)
   Esc := -1;
