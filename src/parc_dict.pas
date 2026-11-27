@@ -81,6 +81,7 @@ type
     Join: Boolean;             // a space before a word belongs to the word's run
     Caps: Boolean;             // capital conversion ("The" -> CAP "the")
     GateAdd: Integer;          // the block is stored above (N + GateAdd) % of its size
+    SampleMB: Integer;         // the dictionary is chosen from at most this much of the block
   end;
 
   TDictStage = class(TInStage)
@@ -268,6 +269,7 @@ begin
       'join': T.Join := v <> 0;
       'caps': T.Caps := v <> 0;
       'gate': T.GateAdd := v;
+      'sample': T.SampleMB := v;
     end;
   end;
 end;
@@ -291,6 +293,7 @@ begin
   Result.Join := True;
   Result.Caps := False;
   Result.GateAdd := 0;
+  Result.SampleMB := 32;
   case Profile of
     dpCm:
       begin
@@ -402,6 +405,22 @@ begin
   until False;
 end;
 
+{ as STFind, by hash and length only (the caller checks the bytes of what it keeps) }
+function STFindH(const T: TStrTab; L: Integer; h: LongWord): SizeInt; inline;
+var
+  s: LongWord;
+  k: LongInt;
+begin
+  s := h and T.Mask;
+  repeat
+    k := T.Slot[s];
+    if k = 0 then Exit(-1);
+    Dec(k);
+    if (T.Hs[k] = h) and (T.Ln[k] = L) then Exit(k);
+    s := (s + 1) and T.Mask;
+  until False;
+end;
+
 { Adds (Off, L) if new (and there is room: -1 if not); returns its index. }
 function STAdd(var T: TStrTab; Blk: PByte; Off: SizeInt; L: Integer; h: LongWord): SizeInt;
 var
@@ -438,6 +457,14 @@ begin
   Result := T.N;
   Inc(T.N);
 end;
+
+type
+  { a slot of the chosen-entries table, packed (one cache line per probe) }
+  TChSlot = record
+    H, Off: LongWord;
+    A: LongInt;                // entry + 1, -1 = only a prefix
+    L: Word;                   // 0 = empty
+  end;
 
 { ---------------- encoder ---------------- }
 
@@ -594,6 +621,8 @@ var
   NCodes, NFree, NP, N1Max, N2Max, N1, NW2, Esc, RareThr: SizeInt;
   Runs, Cand, Ch: TStrTab;
   Ch2: array of LongInt;               // first two bytes: 0 none, -1 only longer entries, entry + 1
+  ChP: array of TChSlot;
+  ChMask: LongWord;
   Cand2: array of LongInt;             // first two bytes: candidate index + 1 (0 = none yet)
   i, j, k, L, n, r, t, Lim, MaxL, MaxLCh: SizeInt;
   h: LongWord;
@@ -603,15 +632,13 @@ var
   Sc: TScoreArr;
   Taken: array of Boolean;
   DbgT, Join: Boolean;
+  SLen, NChunks, ChunkSz: SizeInt;
+  Dp, DLim: PByte;
   OrigLen, CapB: SizeInt;
   CapT: TBytes;
   T0: QWord;
   Thr1, Thr2: Int64;
   ET: TEntryText;
-  PCode: TBytes;                       // coded form of the distinct runs seen twice
-  POff: array of LongWord;
-  PLen: array of Word;
-  NPC: SizeInt;
   Tmp: array[0..2 * MAX_RUN + 8] of Byte;
   Codes1: array[0..255] of Byte;
   Pref: array[0..255] of Byte;
@@ -651,39 +678,72 @@ var
       end;
       if Cand.Ln[Ids[x]] > MaxLCh then MaxLCh := Cand.Ln[Ids[x]];
     end;
+    // the packed copy that Longest probes
+    ChMask := Ch.Mask;
+    ChP := nil;
+    SetLength(ChP, SizeInt(Ch.Mask) + 1);
+    for x := 0 to SizeInt(Ch.Mask) do
+    begin
+      id := Ch.Slot[x];
+      if id = 0 then begin ChP[x].L := 0; Continue; end;
+      Dec(id);
+      ChP[x].H := Ch.Hs[id];
+      ChP[x].Off := Ch.Off[id];
+      ChP[x].A := Ch.Aux[id];
+      ChP[x].L := Ch.Ln[id];
+    end;
   end;
 
   { longest chosen entry at p[0..Avail): its number (Aux - 1) and length, or -1 }
   function Longest(p: SizeInt; Avail: SizeInt; out ML: SizeInt): SizeInt; inline;
   var
-    z, id: SizeInt;
-    hh: LongWord;
+    z, bs: SizeInt;
+    hh, h, sl: LongWord;
     c2: LongInt;
+    Exact: Boolean;
   begin
     Result := -1;
     ML := 0;
     if Avail < 2 then Exit;
     c2 := Ch2[Inp[p] shl 8 or Inp[p + 1]];
     if c2 = 0 then Exit;
-    if c2 > 0 then
-    begin
-      Result := c2 - 1;
-      ML := 2;
-    end;
     if Avail > MaxLCh then Avail := MaxLCh;
-    if Avail < 3 then Exit;
-    hh := HStep(HStep(FNV0, Inp[p]), Inp[p + 1]);
-    for z := 3 to Avail do
-    begin
-      hh := HStep(hh, Inp[p + z - 1]);
-      id := STFind(Ch, Inp, p, z, HFinal(hh, z));
-      if id < 0 then Break;
-      if Ch.Aux[id] > 0 then
+    // walk by hash and length; only the longest entry found is compared byte by byte (after a
+    // hash collision there the walk is redone comparing every step)
+    Exact := False;
+    repeat
+      if c2 > 0 then
       begin
-        Result := Ch.Aux[id] - 1;
-        ML := z;
+        Result := c2 - 1;
+        ML := 2;
       end;
-    end;
+      bs := -1;
+      hh := HStep(HStep(FNV0, Inp[p]), Inp[p + 1]);
+      for z := 3 to Avail do
+      begin
+        hh := HStep(hh, Inp[p + z - 1]);
+        h := HFinal(hh, z);
+        sl := h and ChMask;
+        while (ChP[sl].L <> 0) and ((ChP[sl].H <> h) or (ChP[sl].L <> z) or
+              (Exact and (CompareByte(Inp[p], Inp[ChP[sl].Off], z) <> 0))) do
+          sl := (sl + 1) and ChMask;
+        if ChP[sl].L = 0 then Break;
+        if ChP[sl].A > 0 then
+        begin
+          bs := sl;
+          ML := z;
+        end;
+      end;
+      if bs < 0 then Exit;
+      if Exact or (CompareByte(Inp[p], Inp[ChP[bs].Off], ML) = 0) then
+      begin
+        Result := ChP[bs].A - 1;
+        Exit;
+      end;
+      Exact := True;
+      Result := -1;
+      ML := 0;
+    until False;
   end;
 
   { counts the strings starting at p (2..MaxL bytes, within Avail) with weight Wt. A string
@@ -730,8 +790,8 @@ var
   begin
     if Thr1 = 0 then
     begin
-      Thr1 := Max(2, (Int64(Tune.Min1) * Len) shr 26);
-      Thr2 := Max(2, (Int64(Tune.Min2) * Len) shr 26);
+      Thr1 := Max(2, (Int64(Tune.Min1) * SLen) shr 26);
+      Thr2 := Max(2, (Int64(Tune.Min2) * SLen) shr 26);
     end;
     if Length(Sc) < Cand.N then SetLength(Sc, Cand.N);
     if Length(Taken) < Cand.N then SetLength(Taken, Cand.N);
@@ -854,6 +914,46 @@ var
     end;
   end;
 
+  { the same, written at d (advanced) }
+  procedure CodeRunTo(p, pe: SizeInt; var d: PByte); inline;
+  var
+    ml, en: SizeInt;
+    b: Byte;
+  begin
+    while p < pe do
+    begin
+      en := -1;
+      if (pe - p >= 2) and (Ch2[Inp[p] shl 8 or Inp[p + 1]] <> 0) then en := Longest(p, pe - p, ml);
+      if en >= 0 then
+      begin
+        if en < N1 then
+        begin
+          d^ := Codes1[en];
+          Inc(d);
+        end
+        else
+        begin
+          d[0] := Pref[(en - N1) shr 8];
+          d[1] := Byte(en - N1);
+          Inc(d, 2);
+        end;
+        Inc(p, ml);
+      end
+      else
+      begin
+        b := Inp[p];
+        if IsEsc[b] then
+        begin
+          d^ := Esc;
+          Inc(d);
+        end;
+        d^ := b;
+        Inc(d);
+        Inc(p);
+      end;
+    end;
+  end;
+
   function RunEnd(p: SizeInt): SizeInt; inline;
   var
     c: Byte;
@@ -966,25 +1066,44 @@ begin
   N1Max := NCodes - NP;
   N2Max := NP * 256;
 
-  // 2. distinct runs
-  STInit(Runs, 16, 1 shl 22);
-  i := 0;
-  while i < Len do
+  // 2. distinct runs, in the whole block or in SampleMB of it (chunks of 1 MB spread evenly)
+  SLen := Int64(Tune.SampleMB) shl 20;
+  if (SLen <= 0) or (SLen >= Len) then
   begin
-    if (i and $FFFFF) = 0 then CheckCancel;
-    j := RunEnd(i);
-    if j - i >= 2 then
+    SLen := Len;
+    NChunks := 1;
+    ChunkSz := Len;
+  end
+  else
+  begin
+    ChunkSz := 1 shl 20;
+    NChunks := SLen div ChunkSz;
+    SLen := NChunks * ChunkSz;
+  end;
+  STInit(Runs, 16, 1 shl 22);
+  for r := 0 to NChunks - 1 do
+  begin
+    if NChunks = 1 then i := 0
+    else i := (Int64(Len - ChunkSz) * r) div (NChunks - 1);
+    k := i + ChunkSz;
+    while i < k do
     begin
-      e := STAdd(Runs, Inp, i, j - i, RunHash(i, j));
-      if e >= 0 then Inc(Runs.Val[e]);
+      if (i and $FFFFF) = 0 then CheckCancel;
+      j := RunEnd(i);
+      if j > k then j := k;
+      if j - i >= 2 then
+      begin
+        e := STAdd(Runs, Inp, i, j - i, RunHash(i, j));
+        if e >= 0 then Inc(Runs.Val[e]);
+      end;
+      i := j;
     end;
-    i := j;
   end;
   if Runs.N = 0 then Exit;
   if DbgT then WriteLn(StdErr, '  t ', 'runs', ' ', GetTickCount64 - T0);
 
   // candidates: prefixes of the distinct runs
-  STInit(Cand, 16, Min(Max(SizeInt(1) shl 20, Len div 32), SizeInt(1) shl 23));
+  STInit(Cand, 16, Min(Max(SizeInt(1) shl 20, SLen div 32), SizeInt(1) shl 23));
   SetLength(Cand2, 65536);
   FillChar(Cand2[0], 65536 * SizeOf(LongInt), 0);
   for r := 0 to Runs.N - 1 do CountFrom(Runs.Off[r], Runs.Ln[r], Runs.Val[r], Runs.Val[r] >= 2);
@@ -1033,8 +1152,8 @@ begin
     BuildChosen(N1 + NW2, Sel1);
   end;
 
-  // 4. output: header, dictionary, coded text
-  Need := Len + Len div 2 + 4096 + (N1 + NW2) * (DICT_MAX_ENTRY + 2);
+  // 4. output: header, dictionary, coded text (the coded text must be shorter than the block)
+  Need := OrigLen + 4096 + 2 * MAX_RUN + (N1 + NW2) * (DICT_MAX_ENTRY + 2);
   if Length(Out) < Need then
   begin
     Out := nil;
@@ -1085,56 +1204,34 @@ begin
     Inc(n, Cand.Ln[w] - k);
   end;
   if n - DictStart <> DictLen then Exit;
-  // coded text: each distinct run seen twice is coded once
-  SetLength(POff, Runs.N);
-  SetLength(PLen, Runs.N);
-  SetLength(PCode, 1 shl 16);
-  NPC := 0;
-  for r := 0 to Runs.N - 1 do
-  begin
-    PLen[r] := 0;
-    if Runs.Val[r] < 2 then Continue;
-    L := CodeRun(Runs.Off[r], Runs.Off[r] + Runs.Ln[r]);
-    if NPC + L > Length(PCode) then SetLength(PCode, 2 * Length(PCode) + L);
-    Move(Tmp[0], PCode[NPC], L);
-    POff[r] := NPC;
-    PLen[r] := L;
-    Inc(NPC, L);
-  end;
+  // the tables of the selection are not needed any more
+  Runs.Hs := nil; Runs.Off := nil; Runs.Ln := nil; Runs.Val := nil; Runs.Aux := nil; Runs.Slot := nil;
+  Cand.Hs := nil; Cand.Val := nil; Cand.Aux := nil; Cand.Slot := nil; Cand.Off := nil; Cand.Ln := nil;
+  ET.Off := nil; ET.Ln := nil;
+  Sc := nil; Taken := nil; Cand2 := nil;
   if DbgT then WriteLn(StdErr, '  t cache ', GetTickCount64 - T0);
+  // coded text: every run parsed with the chosen entries
   CodedStart := n + 10;                // room for the VInt CodedLen
   n := CodedStart;
   Lim := Length(Out) - 2 * MAX_RUN - 16;
   i := 0;
+  Dp := @Out[n];
+  DLim := @Out[Lim];
   while i < Len do
   begin
     if (i and $FFFFF) = 0 then CheckCancel;
-    if n >= Lim then Exit;
+    if Dp >= DLim then Exit;
     j := RunEnd(i);
-    Ok := False;
-    if j - i >= 2 then
-    begin
-      e := STFind(Runs, Inp, i, j - i, RunHash(i, j));
-      if (e >= 0) and (Runs.Val[e] >= 2) then
-      begin
-        Move(PCode[POff[e]], Out[n], PLen[e]);
-        Inc(n, PLen[e]);
-        Ok := True;
-      end;
-    end;
-    if not Ok then
-    begin
-      L := CodeRun(i, j);
-      Move(Tmp[0], Out[n], L);
-      Inc(n, L);
-    end;
+    CodeRunTo(i, j, Dp);
     i := j;
   end;
+  n := Dp - @Out[0];
   L := n - CodedStart;
   if DbgT then WriteLn(StdErr, '  t out ', GetTickCount64 - T0);
   if GetEnvironmentVariable('DICT_DEBUG') <> '' then
     WriteLn(StdErr, Format('dict: len %d codes %d (free %d) N1 %d NP %d NW2 %d runs %d cand %d dict %d coded %d esc %d',
       [Len, NCodes, NFree, N1, NP, NW2, Runs.N, Cand.N, DictLen, L, Esc]));
+  if n - DictStart - DictLen > OrigLen then Exit;
   j := DictStart + DictLen;
   PutVInt(Out, j, L);
   if j <> CodedStart then Move(Out[CodedStart], Out[j], L);
@@ -1175,7 +1272,7 @@ begin
   end;
   PutVInt(H, n, FInLen);
   Pr := FPar.Profile;
-  if Pr = dpAuto then Pr := ProfileFor('', FPar.PFlag);
+  if Pr = dpAuto then Pr := ProfileFor(GetEnvironmentVariable('DICT_PROF'), FPar.PFlag);
   Tu := TuneFor(Pr);
   Ok := DictEncodeBlock(@FIn[0], FInLen, Tu, FOut, OutLen);
   // MinCompression: the coded block must be at most N % of the input (more for the profiles
