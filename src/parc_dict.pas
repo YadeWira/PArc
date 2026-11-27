@@ -91,6 +91,7 @@ type
     SampleMB: Integer;         // the dictionary is chosen from at most this much of the block
     CandK: Integer;            // most candidate strings, in thousands
     WholeMin: Integer;         // runs seen this often give all their prefixes at once
+    NPDiv: Integer;            // at most 1/NPDiv of the code bytes become prefixes
   end;
 
   { A coded block: header and entries in Hdr, the coded text in chunks of up to 1 MB (so the
@@ -266,8 +267,8 @@ end;
 
 function TuneFor(Profile: TDictProfile): TDictTune;
 begin
-  // LZMA: many entries (up to 128 groups of two-byte codes), a space joins the word after it,
-  // one-byte codes by frequency more than by length, few rare byte values given away
+  // LZMA: many entries (up to 128 groups of two-byte codes), three re-parsing rounds, one-byte
+  // codes by frequency more than by length, few rare byte values given away
   Result.NP := 128;
   Result.C1 := 256;
   Result.C2 := 3 * 256;
@@ -276,16 +277,17 @@ begin
   Result.DC := 77;
   Result.RareDiv := 120000;
   Result.MaxL := 64;
-  Result.Rounds := 2;
+  Result.Rounds := 3;
   Result.Min1 := 2;
   Result.Min2 := 2;
   Result.MinWt := 3;
-  Result.Join := True;
+  Result.Join := False;
   Result.Caps := False;
   Result.GateAdd := 0;
   Result.SampleMB := 32;
   Result.CandK := 1024;
   Result.WholeMin := 4;
+  Result.NPDiv := 2;
   case Profile of
     dpCm:
       begin
@@ -325,6 +327,7 @@ begin
         Result.CapL := 640;
         Result.RareDiv := 60000;
         Result.Rounds := 1;
+        Result.Join := True;
       end;
   end;
 end;
@@ -1099,7 +1102,7 @@ begin
     Dec(NCodes);
   end;
   if NCodes < 2 then Exit;
-  NP := Min(Tune.NP, NCodes div 2);
+  NP := Min(Tune.NP, NCodes div Tune.NPDiv);
   N1Max := NCodes - NP;
   N2Max := NP * 256;
 
