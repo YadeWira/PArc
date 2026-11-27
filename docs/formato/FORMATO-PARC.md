@@ -1079,8 +1079,8 @@ the next byte (which must be `a`..`z`) then become that byte in upper case, and 
 exactly Len bytes. Anything else is a damaged block (`EArcCorrupt`).
 
 The encoder (informative): the block is cut into runs of blank bytes (space, tab, CR, LF, NUL)
-and runs of the other bytes (at most 255; the LZ profiles join a single space to the word after
-it); the distinct runs of the block, or of 32 one-megabyte chunks spread over it when it is
+and runs of the other bytes (at most 255; the plz/lz4 profile joins a single space to the word
+after it); the distinct runs of the block, or of 32 one-megabyte chunks spread over it when it is
 larger than 32 MB, are counted; the candidate entries are the prefixes of those runs (all of
 them for runs seen 4 times or more, else one byte longer each time a string is seen again), and
 after each round of greedy longest-match parsing, the uses of the chosen entries and the strings

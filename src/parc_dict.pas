@@ -9,7 +9,7 @@
    0. Capital conversion (PPMd profile): a word starting with A..Z then a..z (no letter before)
       becomes CAP + the word in lower case, CAP being a byte value the block does not use.
    1. Runs: the block is cut into runs of blank bytes (space, tab, CR, LF, NUL) and runs of the
-      other bytes (at most 255 bytes; the LZ profiles give a single space to the word after it).
+      other bytes (at most 255 bytes; the plz/lz4 profile gives a single space to the word after it).
       Entries never cross a run boundary. The distinct runs of the block (or of 32 chunks of
       1 MB spread over it, when it is larger) are counted in a hash table.
    2. Candidates: the prefixes of the distinct runs, counted with the runs' counts (all of them
