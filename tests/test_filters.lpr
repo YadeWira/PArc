@@ -1,5 +1,7 @@
-{ test_filters: helper of tests/delta.sh, tests/lzp.sh and tests/filters_cross.sh
-  for PArc's own filters and codecs (src/parc_delta.pas, parc_lzp.pas, parc_dispack.pas, parc_bwt.pas).
+{ test_filters: helper of tests/delta.sh, tests/lzp.sh, tests/dict.sh and tests/filters_cross.sh
+  for PArc's own filters and codecs (src/parc_delta.pas, parc_lzp.pas, parc_dispack.pas, parc_bwt.pas,
+  parc_dict.pas). For dict, "dict:...+<stages>" gives the stages that would follow it (they pick
+  its profile; only dict runs).
     test_filters enc <method> <in> <out> <chunk>   encode, writing in pieces of <chunk> bytes
                                                    (0 = random sizes, fixed seed)
     test_filters dec <method> <in> <out>           decode, reading in random-sized pieces
@@ -16,7 +18,7 @@ program test_filters;
 
 uses
   {$IFDEF UNIX}cthreads,{$ENDIF} SysUtils, Classes, parc_bytes, parc_stream, parc_outstream, parc_delta, parc_lzp,
-  parc_dispack, parc_bwt;
+  parc_dispack, parc_bwt, parc_dict;
 
 function MinCompr(const Parts: TStringArray): Integer;
 var
@@ -31,9 +33,17 @@ end;
 function NewEncoder(const Method: string; Sink: TOutStage): TOutStage;
 var
   Parts: TStringArray;
+  Tail: string;
 begin
-  Parts := Method.Split([':']);
+  Tail := '';
+  if Pos('+', Method) > 0 then Tail := Copy(Method, Pos('+', Method) + 1, MaxInt);
+  Parts := Copy(Method, 1, Pos('+', Method + '+') - 1).Split([':']);
   case Parts[0] of
+    'dict':
+      begin
+        Result := TDictEncStage.Create(Sink, Parts);
+        TDictEncStage(Result).SetTail(Tail);
+      end;
     'delta': Result := TDeltaEncStage.Create(Sink, Parts);
     'lzp': Result := TLzpEncStage.Create(Sink, ParseLzpParams(Parts), MinCompr(Parts));
     'bwt': Result := TBwtEncStage.Create(Sink, Parts);
@@ -47,8 +57,9 @@ function NewDecoder(const Method: string; Src: TInStage): TInStage;
 var
   Parts: TStringArray;
 begin
-  Parts := Method.Split([':']);
+  Parts := Copy(Method, 1, Pos('+', Method + '+') - 1).Split([':']);
   case Parts[0] of
+    'dict': Result := TDictStage.Create(Src, ParseDictBlockSize(Parts));
     'delta': Result := TDeltaStage.Create(Src);
     'lzp': Result := TLzpStage.Create(Src, ParseLzpParams(Parts));
     'bwt': Result := TBwtStage.Create(Src, Parts);

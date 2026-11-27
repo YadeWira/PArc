@@ -87,7 +87,7 @@ type
   TDictStage = class(TInStage)
   private
     FBlockSize: SizeInt;
-    FIn, FOut, FDict, FWords, FTmp: array of Byte;
+    FIn, FOut, FDict, FWords: array of Byte;
     FLen, FPos: SizeInt;
     FEof, FStarted: Boolean;
     function RdByte: Byte;
@@ -139,6 +139,7 @@ uses
 const
   MAX_RUN = 255;
   MIN_BLOCK = 64;
+  DEC_CHUNK = 1 shl 16;
 
 var
   GrowMin: LongInt = 2;
@@ -363,15 +364,17 @@ type
     N, MaxN: SizeInt;
   end;
 
-procedure STInit(var T: TStrTab; Bits: Integer; AMaxN: SizeInt);
+procedure STInit(var T: TStrTab; Bits: Integer; AMaxN: SizeInt; WithAux: Boolean = False);
 begin
   T.Slot := nil;
   SetLength(T.Slot, SizeInt(1) shl Bits);
   T.Mask := (LongWord(1) shl Bits) - 1;
   T.N := 0;
   T.MaxN := AMaxN;
+  T.Hs := nil; T.Off := nil; T.Ln := nil; T.Val := nil; T.Aux := nil;
   SetLength(T.Hs, 1024); SetLength(T.Off, 1024); SetLength(T.Ln, 1024);
-  SetLength(T.Val, 1024); SetLength(T.Aux, 1024);
+  SetLength(T.Val, 1024);
+  if WithAux then SetLength(T.Aux, 1024);
 end;
 
 procedure STRehash(var T: TStrTab);
@@ -445,15 +448,17 @@ begin
   if T.N = Length(T.Hs) then
   begin
     k := 2 * T.N;
+    if k > T.MaxN then k := T.MaxN;
     SetLength(T.Hs, k); SetLength(T.Off, k); SetLength(T.Ln, k);
-    SetLength(T.Val, k); SetLength(T.Aux, k);
+    SetLength(T.Val, k);
+    if Length(T.Aux) > 0 then SetLength(T.Aux, k);
   end;
   T.Slot[s] := T.N + 1;
   T.Hs[T.N] := h;
   T.Off[T.N] := Off;
   T.Ln[T.N] := L;
   T.Val[T.N] := 0;
-  T.Aux[T.N] := 0;
+  if Length(T.Aux) > 0 then T.Aux[T.N] := 0;
   Result := T.N;
   Inc(T.N);
 end;
@@ -567,6 +572,15 @@ begin
   end;
 end;
 
+function ScoreBucket(v: Int64): SizeInt; inline;
+var
+  e: Integer;
+begin
+  e := BsrQWord(QWord(v));
+  if e >= 4 then Result := e * 16 + ((QWord(v) shr (e - 4)) and 15)
+  else Result := e * 16 + ((QWord(v) shl (4 - e)) and 15);
+end;
+
 { the K best of A[0..m) (by score, then Id) sorted in front; returns min(K, m). Only the
   scores in the buckets (16 per power of two) that hold the K best are sorted. }
 function TopK(var A: TScoreArr; m, K: SizeInt): SizeInt;
@@ -630,7 +644,7 @@ var
   Sel1, Sel2: array of LongInt;        // chosen entries (indices into Cand)
   NSel1, NSel2: SizeInt;
   Sc: TScoreArr;
-  Taken: array of Boolean;
+  Taken: array of Byte;
   DbgT, Join: Boolean;
   SLen, NChunks, ChunkSz: SizeInt;
   Dp, DLim: PByte;
@@ -652,7 +666,7 @@ var
     x, z, id: SizeInt;
     hh: LongWord;
   begin
-    STInit(Ch, 12, High(SizeInt));
+    STInit(Ch, 12, High(SizeInt) div 2, True);
     MaxLCh := 0;
     if Length(Ch2) = 0 then SetLength(Ch2, 65536);
     FillChar(Ch2[0], 65536 * SizeOf(LongInt), 0);
@@ -783,53 +797,83 @@ var
   end;
 
   { selection from Cand.Val (counts) into Sel1/Sel2 }
+  function Score(x: SizeInt; Two: Boolean): Int64; inline;
+  var
+    ll: Int64;
+  begin
+    ll := Int64(Cand.Ln[x]) * 256;
+    if Two then
+      Result := Int64(Cand.Val[x]) * Max(Min(ll - Tune.C2, Int64(Tune.CapL2)), 0) - Int64(Tune.DC) * Cand.Ln[x]
+    else
+      Result := Int64(Cand.Val[x]) * Min(ll - Tune.C1, Int64(Tune.CapL)) - Int64(Tune.DC) * Cand.Ln[x];
+  end;
+
+  { the K best candidates (score, then index) used at least Thr times and not taken, sorted
+    into Sc[0..Result): a histogram of the scores (16 buckets per power of two) finds the
+    buckets that hold them, only those are kept and sorted }
+  function Best(K: SizeInt; Thr: Int64; Two: Boolean): SizeInt;
+  var
+    Hist: array[0..64 * 16 - 1] of SizeInt;
+    x, m, Tb, Acc: SizeInt;
+    v: Int64;
+  begin
+    Result := 0;
+    if K <= 0 then Exit;
+    FillChar(Hist, SizeOf(Hist), 0);
+    for x := 0 to Cand.N - 1 do
+    begin
+      if (Cand.Val[x] < Thr) or ((Taken[x shr 3] shr (x and 7)) and 1 <> 0) then Continue;
+      v := Score(x, Two);
+      if v > 0 then Inc(Hist[ScoreBucket(v)]);
+    end;
+    Acc := 0;
+    Tb := High(Hist);
+    while Tb > 0 do
+    begin
+      Inc(Acc, Hist[Tb]);
+      if Acc >= K then Break;
+      Dec(Tb);
+    end;
+    if Acc = 0 then Exit;
+    if Length(Sc) < Acc then SetLength(Sc, Acc);
+    m := 0;
+    for x := 0 to Cand.N - 1 do
+    begin
+      if (Cand.Val[x] < Thr) or ((Taken[x shr 3] shr (x and 7)) and 1 <> 0) then Continue;
+      v := Score(x, Two);
+      if (v > 0) and (ScoreBucket(v) >= Tb) then
+      begin
+        Sc[m].Score := v;
+        Sc[m].Id := x;
+        Inc(m);
+      end;
+    end;
+    if m > 1 then SortScores(Sc, 0, m - 1);
+    Result := Min(m, K);
+  end;
+
+  { selection from Cand.Val (counts) into Sel1/Sel2 }
   procedure Select;
   var
-    x, m: SizeInt;
-    v, c, ll: Int64;
+    x: SizeInt;
   begin
     if Thr1 = 0 then
     begin
       Thr1 := Max(2, (Int64(Tune.Min1) * SLen) shr 26);
       Thr2 := Max(2, (Int64(Tune.Min2) * SLen) shr 26);
     end;
-    if Length(Sc) < Cand.N then SetLength(Sc, Cand.N);
-    if Length(Taken) < Cand.N then SetLength(Taken, Cand.N);
+    SetLength(Taken, (Cand.N + 7) shr 3);
+    FillChar(Taken[0], Length(Taken), 0);
     // one-byte codes: the best scores among the strings used at least Thr1 times
-    m := 0;
-    for x := 0 to Cand.N - 1 do
-    begin
-      Taken[x] := False;
-      c := Cand.Val[x];
-      if c < Thr1 then Continue;
-      ll := Int64(Cand.Ln[x]) * 256;
-      v := c * Min(ll - Tune.C1, Int64(Tune.CapL)) - Int64(Tune.DC) * Cand.Ln[x];
-      if v <= 0 then Continue;
-      Sc[m].Score := v;
-      Sc[m].Id := x;
-      Inc(m);
-    end;
-    NSel1 := TopK(Sc, m, N1Max);
+    NSel1 := Best(N1Max, Thr1, False);
     SetLength(Sel1, NSel1);
     for x := 0 to NSel1 - 1 do
     begin
       Sel1[x] := Sc[x].Id;
-      Taken[Sc[x].Id] := True;
+      Taken[Sc[x].Id shr 3] := Taken[Sc[x].Id shr 3] or (1 shl (Sc[x].Id and 7));
     end;
     // two-byte codes: the rest, by their own score
-    m := 0;
-    for x := 0 to Cand.N - 1 do
-    begin
-      c := Cand.Val[x];
-      if (c < Thr2) or Taken[x] then Continue;
-      ll := Int64(Cand.Ln[x]) * 256;
-      v := c * Max(Min(ll - Tune.C2, Int64(Tune.CapL2)), 0) - Int64(Tune.DC) * Cand.Ln[x];
-      if v <= 0 then Continue;
-      Sc[m].Score := v;
-      Sc[m].Id := x;
-      Inc(m);
-    end;
-    NSel2 := TopK(Sc, m, N2Max);
+    NSel2 := Best(N2Max, Thr2, True);
     SetLength(Sel2, NSel2);
     for x := 0 to NSel2 - 1 do Sel2[x] := Sc[x].Id;
   end;
@@ -1359,7 +1403,8 @@ var
   Len, NW2, DictLen, CodedLen: QWord;
   N1, NP, HasEsc, HasCap, Flags, i, k, NWords: SizeInt;
   CapB: Byte;
-  TLen: QWord;
+  TLen, Rem: QWord;
+  Left: SizeInt;
   cq, ce: PByte;
   pw, sh: SizeInt;
   Codes: array[0..255] of Byte;
@@ -1468,76 +1513,85 @@ begin
   Dict := @FWords[0];
   CodedLen := RdVInt;
   if CodedLen > 2 * TLen + 16 then Corrupt('dict: invalid block');
-  if Length(FIn) < SizeInt(CodedLen) + 1 then
+  // the block is decoded into FOut (with the CAP bytes, then removed in place); the coded
+  // text is read in chunks
+  if Length(FOut) < SizeInt(TLen) + DICT_MAX_ENTRY + 8 then
   begin
-    FIn := nil;
-    SetLength(FIn, CodedLen + 1);
+    FOut := nil;
+    SetLength(FOut, SizeInt(TLen) + DICT_MAX_ENTRY + 8);
   end;
-  if CodedLen > 0 then Source.ReadExact(@FIn[0], CodedLen);
-  q := @FIn[0];
-  qe := q + CodedLen;
-  if HasCap = 1 then
-  begin
-    // decoded into FTmp first, then the capitals are restored into FOut
-    if Length(FTmp) < SizeInt(TLen) + DICT_MAX_ENTRY + 8 then
-    begin
-      FTmp := nil;
-      SetLength(FTmp, SizeInt(TLen) + DICT_MAX_ENTRY + 8);
-    end;
-    d := @FTmp[0];
-  end
-  else
-    d := @FOut[0];
+  if Length(FIn) < DEC_CHUNK + 2 then SetLength(FIn, DEC_CHUNK + 2);
+  d := @FOut[0];
   de := d + TLen;
-  while q < qe do
-  begin
-    b := q^;
-    Inc(q);
-    case Kind[b] of
-      0:
-        begin
-          if d >= de then Corrupt('dict: damaged block');
-          d^ := b;
-          Inc(d);
-        end;
-      1, 2:
-        begin
-          if Kind[b] = 1 then w := Idx[b]
-          else
+  Rem := CodedLen;
+  q := @FIn[0];
+  qe := q;
+  repeat
+    // refill: what is left (at most the first byte of a two-byte code) goes to the front
+    Left := qe - q;
+    if Left > 0 then FIn[0] := q^;
+    k := DEC_CHUNK;
+    if QWord(k) > Rem then k := Rem;
+    if k > 0 then Source.ReadExact(@FIn[Left], k);
+    Dec(Rem, k);
+    q := @FIn[0];
+    qe := q + Left + k;
+    if q = qe then Break;
+    while q < qe do
+    begin
+      b := q^;
+      if (Kind[b] >= 2) and (q + 1 >= qe) then
+      begin
+        if Rem = 0 then Corrupt('dict: damaged block');
+        Break;
+      end;
+      Inc(q);
+      case Kind[b] of
+        0:
           begin
-            if q >= qe then Corrupt('dict: damaged block');
-            w := N1 + SizeInt(Idx[b]) * 256 + q^;
+            if d >= de then Corrupt('dict: damaged block');
+            d^ := b;
+            Inc(d);
+          end;
+        1, 2:
+          begin
+            if Kind[b] = 1 then w := Idx[b]
+            else
+            begin
+              w := N1 + SizeInt(Idx[b]) * 256 + q^;
+              Inc(q);
+              if w >= NWords then Corrupt('dict: damaged block');
+            end;
+            L := WLen[w];
+            if L > de - d then Corrupt('dict: damaged block');
+            s := Dict + WOff[w];
+            // (FOut has DICT_MAX_ENTRY + 8 bytes of slack, the entries 8)
+            PQWord(d)^ := PQWord(s)^;
+            if L > 8 then
+            begin
+              k := 8;
+              repeat
+                PQWord(d + k)^ := PQWord(s + k)^;
+                Inc(k, 8);
+              until k >= L;
+            end;
+            Inc(d, L);
+          end;
+        3:
+          begin
+            if d >= de then Corrupt('dict: damaged block');
+            d^ := q^;
             Inc(q);
-            if w >= NWords then Corrupt('dict: damaged block');
+            Inc(d);
           end;
-          L := WLen[w];
-          if L > de - d then Corrupt('dict: damaged block');
-          s := Dict + WOff[w];
-          // (FOut has DICT_MAX_ENTRY + 8 bytes of slack, the entries 8)
-          PQWord(d)^ := PQWord(s)^;
-          if L > 8 then
-          begin
-            k := 8;
-            repeat
-              PQWord(d + k)^ := PQWord(s + k)^;
-              Inc(k, 8);
-            until k >= L;
-          end;
-          Inc(d, L);
-        end;
-      3:
-        begin
-          if (q >= qe) or (d >= de) then Corrupt('dict: damaged block');
-          d^ := q^;
-          Inc(q);
-          Inc(d);
-        end;
+      end;
     end;
-  end;
+  until (Rem = 0) and (q >= qe);
   if d <> de then Corrupt('dict: damaged block');
   if HasCap = 1 then
   begin
-    cq := @FTmp[0];
+    // the capitals, in place (the text only gets shorter)
+    cq := @FOut[0];
     ce := cq + TLen;
     d := @FOut[0];
     de := d + Len;
