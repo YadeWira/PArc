@@ -268,7 +268,7 @@ end;
 
 function TuneFor(Profile: TDictProfile): TDictTune;
 begin
-  // LZMA: many entries (up to 128 groups of two-byte codes), three re-parsing rounds, one-byte
+  // LZMA: many entries (up to 128 groups of two-byte codes), two re-parsing rounds, one-byte
   // codes by frequency more than by length, few rare byte values given away
   Result.NP := 128;
   Result.C1 := 256;
@@ -278,7 +278,7 @@ begin
   Result.DC := 77;
   Result.RareDiv := 120000;
   Result.MaxL := 64;
-  Result.Rounds := 3;
+  Result.Rounds := 2;
   Result.Min1 := 2;
   Result.Min2 := 2;
   Result.MinWt := 3;
