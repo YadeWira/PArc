@@ -92,6 +92,7 @@ type
     CandK: Integer;            // most candidate strings, in thousands
     WholeMin: Integer;         // runs seen this often give all their prefixes at once
     NPDiv: Integer;            // at most 1/NPDiv of the code bytes become prefixes
+    MoreRare: Boolean;         // with few codes, take more frequent values too (Len / 800)
   end;
 
   { A coded block: header and entries in Hdr, the coded text in chunks of up to 1 MB (so the
@@ -288,6 +289,7 @@ begin
   Result.CandK := 1024;
   Result.WholeMin := 4;
   Result.NPDiv := 2;
+  Result.MoreRare := False;
   case Profile of
     dpCm:
       begin
@@ -298,6 +300,7 @@ begin
         Result.Rounds := 1;
         Result.Join := False;
         Result.Caps := True;
+        Result.MoreRare := True;
         Result.GateAdd := 15;
       end;
     dpMix:
@@ -308,6 +311,7 @@ begin
         Result.RareDiv := 60000;
         Result.Rounds := 1;
         Result.Join := False;
+        Result.MoreRare := True;
         Result.GateAdd := 15;
       end;
     dpBwt:
@@ -317,6 +321,7 @@ begin
         Result.RareDiv := 26000;
         Result.Rounds := 1;
         Result.Join := False;
+        Result.MoreRare := True;
         Result.GateAdd := 15;
       end;
     dpFastLz:
@@ -1072,7 +1077,7 @@ begin
     end;
   // a block that uses (almost) every byte value: the rarest ones up to Len / RareDiv2, when
   // that gives at least a few codes
-  if NCodes < MIN_CODES then
+  if Tune.MoreRare and (NCodes < MIN_CODES) then
   begin
     RareThr := Len div RARE_DIV2;
     for i := 0 to 255 do
