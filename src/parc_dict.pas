@@ -143,9 +143,6 @@ const
   MIN_BLOCK = 64;
   DEC_CHUNK = 1 shl 16;
 
-var
-  GrowMin: LongInt = 2;
-  DbgN: Integer = 0;
 
 var
   IsBl: array[0..255] of Byte;
@@ -243,42 +240,6 @@ begin
   if PFlag then Result := dpCm else Result := dpLz;
 end;
 
-{ (experiments: DICT_TUNE="np=16,c1=256,...") }
-procedure TuneEnv(var T: TDictTune);
-var
-  S: TStringArray;
-  k, v: Integer;
-  nm: string;
-begin
-  S := GetEnvironmentVariable('DICT_TUNE').Split([',']);
-  for k := 0 to High(S) do
-  begin
-    if Pos('=', S[k]) = 0 then Continue;
-    nm := Copy(S[k], 1, Pos('=', S[k]) - 1);
-    v := StrToIntDef(Copy(S[k], Pos('=', S[k]) + 1, MaxInt), 0);
-    case nm of
-      'np': T.NP := v;
-      'c1': T.C1 := v;
-      'c2': T.C2 := v;
-      'capl': T.CapL := v;
-      'capl2': T.CapL2 := v;
-      'dc': T.DC := v;
-      'rare': T.RareDiv := v;
-      'maxl': T.MaxL := v;
-      'rounds': T.Rounds := v;
-      'min1': T.Min1 := v;
-      'min2': T.Min2 := v;
-      'minwt': T.MinWt := v;
-      'join': T.Join := v <> 0;
-      'caps': T.Caps := v <> 0;
-      'gate': T.GateAdd := v;
-      'sample': T.SampleMB := v;
-      'cand': T.CandK := v;
-      'whole': T.WholeMin := v;
-    end;
-  end;
-end;
-
 function TuneFor(Profile: TDictProfile): TDictTune;
 begin
   // LZMA: many entries (up to 128 groups of two-byte codes), a space joins the word after it,
@@ -342,7 +303,6 @@ begin
         Result.Rounds := 1;
       end;
   end;
-  TuneEnv(Result);
 end;
 
 { ---------------- string tables ---------------- }
@@ -589,51 +549,6 @@ begin
   else Result := e * 16 + ((QWord(v) shl (4 - e)) and 15);
 end;
 
-{ the K best of A[0..m) (by score, then Id) sorted in front; returns min(K, m). Only the
-  scores in the buckets (16 per power of two) that hold the K best are sorted. }
-function TopK(var A: TScoreArr; m, K: SizeInt): SizeInt;
-var
-  Hist: array[0..64 * 16 - 1] of SizeInt;
-  i, b, Thr, Acc, n: SizeInt;
-  Tmp: TScoreRec;
-
-  function Bucket(v: Int64): SizeInt; inline;
-  var
-    e: Integer;
-  begin
-    e := BsrQWord(QWord(v));
-    if e >= 4 then Result := e * 16 + ((QWord(v) shr (e - 4)) and 15)
-    else Result := e * 16 + ((QWord(v) shl (4 - e)) and 15);
-  end;
-
-begin
-  if K > m then K := m;
-  Result := K;
-  if K <= 0 then Exit;
-  if m > 4 * K + 1024 then
-  begin
-    FillChar(Hist, SizeOf(Hist), 0);
-    for i := 0 to m - 1 do Inc(Hist[Bucket(A[i].Score)]);
-    Acc := 0;
-    Thr := High(Hist);
-    while Thr > 0 do
-    begin
-      Inc(Acc, Hist[Thr]);
-      if Acc >= K then Break;
-      Dec(Thr);
-    end;
-    n := 0;
-    for i := 0 to m - 1 do
-      if Bucket(A[i].Score) >= Thr then
-      begin
-        Tmp := A[n]; A[n] := A[i]; A[i] := Tmp;
-        Inc(n);
-      end;
-    m := n;
-  end;
-  if m > 1 then SortScores(A, 0, m - 1);
-end;
-
 { the end of the run that starts at p (blank or not; Join: a space before a non-blank belongs to
   it; at most MAX_RUN bytes) }
 function RunEndAt(Inp: PByte; p, Len: SizeInt; Join: Boolean): SizeInt; inline;
@@ -747,26 +662,21 @@ var
   NNodes: SizeInt;
   Cand2: array of LongInt;             // first two bytes: candidate index + 1 (0 = none yet)
   i, j, k, L, n, r, t, Lim, MaxL, MaxLCh: SizeInt;
-  h: LongWord;
-  e: SizeInt;
   Sel1, Sel2: array of LongInt;        // chosen entries (indices into Cand)
   NSel1, NSel2: SizeInt;
   Sc: TScoreArr;
   Taken: array of Byte;
-  DbgT, Join: Boolean;
+  Join: Boolean;
   SLen, NChunks, ChunkSz: SizeInt;
   Dp, DLim: PByte;
   OrigLen, CapB: SizeInt;
   CapT: TBytes;
-  T0: QWord;
   Thr1, Thr2: Int64;
   ET: TEntryText;
-  Tmp: array[0..2 * MAX_RUN + 8] of Byte;
   Codes1: array[0..255] of Byte;
   Pref: array[0..255] of Byte;
   DictStart, DictLen, CodedStart, Need: SizeInt;
   w, pw: LongInt;
-  Ok: Boolean;
 
   { the trie of the chosen entries (entry x = Ids[x]) }
   procedure BuildChosen(NE: SizeInt; const Ids: array of LongInt);
@@ -1012,45 +922,7 @@ var
     for x := 0 to NSel1 + NSel2 - 1 do Cand.Val[Ids[x]] := Use[x];
   end;
 
-  { the coded form of Inp[p..pe) into Tmp; returns its length }
-  function CodeRun(p, pe: SizeInt): SizeInt;
-  var
-    ml, en: SizeInt;
-  begin
-    Result := 0;
-    while p < pe do
-    begin
-      en := Longest(p, pe - p, ml);
-      if en >= 0 then
-      begin
-        if en < N1 then
-        begin
-          Tmp[Result] := Codes1[en];
-          Inc(Result);
-        end
-        else
-        begin
-          Tmp[Result] := Pref[(en - N1) shr 8];
-          Tmp[Result + 1] := Byte(en - N1);
-          Inc(Result, 2);
-        end;
-        Inc(p, ml);
-      end
-      else
-      begin
-        if IsEsc[Inp[p]] then
-        begin
-          Tmp[Result] := Esc;
-          Inc(Result);
-        end;
-        Tmp[Result] := Inp[p];
-        Inc(Result);
-        Inc(p);
-      end;
-    end;
-  end;
-
-  { the same, written at d (advanced) }
+  { the coded form of Inp[p..pe), written at d (advanced) }
   procedure CodeRunTo(p, pe: SizeInt; var d: PByte); inline;
   var
     ml, en: SizeInt;
@@ -1090,38 +962,10 @@ var
     end;
   end;
 
-  function RunEnd(p: SizeInt): SizeInt; inline;
-  var
-    c: Byte;
-    q: SizeInt;
-  begin
-    c := IsBl[Inp[p]];
-    q := p + MAX_RUN;
-    if q > Len then q := Len;
-    Result := p + 1;
-    // (Join: a space right before a non-blank run belongs to it: " word")
-    if Join and (Inp[p] = 32) and (Result < q) and (IsBl[Inp[Result]] = 0) then c := 0;
-    while (Result < q) and (IsBl[Inp[Result]] = c) do Inc(Result);
-    if Join and (c = 1) and (Result < Len) and (Result - p >= 2) and (Inp[Result - 1] = 32) and
-       (IsBl[Inp[Result]] = 0) then Dec(Result);
-  end;
-
-  function RunHash(p, pe: SizeInt): LongWord; inline;
-  var
-    hh: LongWord;
-    q: SizeInt;
-  begin
-    hh := FNV0;
-    for q := p to pe - 1 do hh := HStep(hh, Inp[q]);
-    Result := HFinal(hh, pe - p);
-  end;
-
 begin
   Result := False;
   OutLen := 0;
   if Len < MIN_BLOCK then Exit;
-  DbgT := GetEnvironmentVariable('DICT_DEBUG') <> '';
-  T0 := GetTickCount64;
   OrigLen := Len;
   CapB := -1;
   if Tune.Caps then
@@ -1142,10 +986,7 @@ begin
   end;
   MaxL := Tune.MaxL;
   Join := Tune.Join;
-  if DbgT then WriteLn(StdErr, '  t caps ', GetTickCount64 - T0);
   Thr1 := 0;
-  if GetEnvironmentVariable('DICT_DEBUG') = '3' then DbgN := 20;
-  if GetEnvironmentVariable('DICT_GROW') <> '' then GrowMin := StrToInt(GetEnvironmentVariable('DICT_GROW'));
   if MaxL > DICT_MAX_ENTRY then MaxL := DICT_MAX_ENTRY;
 
   // 1. code bytes: unused values, then rare ones by count (escaped where they stand for
@@ -1205,7 +1046,6 @@ begin
     ScanRuns(Inp, Len, i, i + ChunkSz, Join, Runs);
   end;
   if Runs.N = 0 then Exit;
-  if DbgT then WriteLn(StdErr, '  t ', 'runs', ' ', GetTickCount64 - T0);
 
   // candidates: prefixes of the distinct runs
   STInit(Cand, 16, SizeInt(Tune.CandK) * 1024);
@@ -1213,13 +1053,10 @@ begin
   FillChar(Cand2[0], 65536 * SizeOf(LongInt), 0);
   for r := 0 to Runs.N - 1 do CountFrom(Runs.Off[r], Runs.Ln[r], Runs.Val[r], Runs.Val[r] >= Tune.WholeMin);
   Select;
-  if DbgT then WriteLn(StdErr, '  t ', 'x', ' ', GetTickCount64 - T0);
   for r := 1 to Tune.Rounds do
   begin
     Round;
-    if DbgT then WriteLn(StdErr, '  t round ', GetTickCount64 - T0);
     Select;
-    if DbgT then WriteLn(StdErr, '  t select ', GetTickCount64 - T0);
   end;
   if NSel1 + NSel2 = 0 then Exit;
   N1 := NSel1;
@@ -1314,7 +1151,6 @@ begin
   Cand.Val := nil; Cand.Aux := nil; Cand.Slot := nil; Cand.Off := nil; Cand.Ln := nil;
   ET.Off := nil; ET.Ln := nil;
   Sc := nil; Taken := nil; Cand2 := nil;
-  if DbgT then WriteLn(StdErr, '  t cache ', GetTickCount64 - T0);
   // coded text: every run parsed with the chosen entries
   CodedStart := n + 10;                // room for the VInt CodedLen
   n := CodedStart;
@@ -1326,16 +1162,12 @@ begin
   begin
     if (i and $FFFFF) = 0 then CheckCancel;
     if Dp >= DLim then Exit;
-    j := RunEnd(i);
+    j := RunEndAt(Inp, i, Len, Join);
     CodeRunTo(i, j, Dp);
     i := j;
   end;
   n := Dp - @Out[0];
   L := n - CodedStart;
-  if DbgT then WriteLn(StdErr, '  t out ', GetTickCount64 - T0);
-  if GetEnvironmentVariable('DICT_DEBUG') <> '' then
-    WriteLn(StdErr, Format('dict: len %d codes %d (free %d) N1 %d NP %d NW2 %d runs %d cand %d dict %d coded %d esc %d',
-      [Len, NCodes, NFree, N1, NP, NW2, Runs.N, Cand.N, DictLen, L, Esc]));
   if n - DictStart - DictLen > OrigLen then Exit;
   j := DictStart + DictLen;
   PutVInt(Out, j, L);
@@ -1378,7 +1210,7 @@ begin
   end;
   PutVInt(H, n, FInLen);
   Pr := FPar.Profile;
-  if Pr = dpAuto then Pr := ProfileFor(GetEnvironmentVariable('DICT_PROF'), FPar.PFlag);
+  if Pr = dpAuto then Pr := ProfileFor('', FPar.PFlag);
   Tu := TuneFor(Pr);
   Ok := DictEncodeBlock(@FIn[0], FInLen, Tu, FOut, OutLen);
   // MinCompression: the coded block must be at most N % of the input (more for the profiles
