@@ -79,7 +79,7 @@ implementation
 
 uses
   Math, parc_filters, parc_ppmd, parc_methods, parc_lzp, parc_parallel, parc_lzmaenc,
-  parc_orep, parc_delta, parc_dictenc, parc_tta, parc_mm, parc_bwt,
+  parc_orep, parc_delta, parc_dict, parc_tta, parc_mm, parc_bwt,
   parc_crypt, parc_canon, parc_lz4enc, parc_dispack, parc_osrep, parc_cm, parc_bcj2, parc_plzenc,
   parc_4x4;
 
@@ -587,6 +587,8 @@ begin
     begin
       Result := CreateStage(Stages[k], Result);
       if StageName(Stages[k]) = 'orep' then SetOrepTail(TOrepEncStage(Result), Stages, k);
+      if StageName(Stages[k]) = 'dict' then
+        TDictEncStage(Result).SetTail(String.Join('+', Copy(Stages, k + 1, MaxInt)));
     end;
   except
     Result.Free;   // libera lo ya armado (y con eso Target)

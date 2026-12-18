@@ -807,8 +807,7 @@ The exact model (states, rates, thresholds and tables) is the one in `src/bwt/ql
 The encoder's choices (not needed to decode): `m4` uses the sort transform on blocks of 1 MB or more
 (after the LZP), the BWT otherwise and at the other levels; blocks are cut where order-1 statistics change
 (a solid block of many files becomes pieces of similar data, at least 64 KB); with `a` the
-blocks are at most half the block size at `m2`..`m4` and 3/4 at `m1`, and the pieces of data
-found to be mixed at most 1/4; the LZP is skipped on blocks with few long repeats (estimated
+blocks are at most half the block size at `m2`..`m4` and 3/4 at `m1`; the LZP is skipped on blocks with few long repeats (estimated
 from content-defined samples); a block whose BWT output has few runs is coded
 with the adaptive coder: fewer than 1/8 of its bytes instead of the fast coder (not with `e0`),
 fewer than 30 % instead of the static one (also with `e1`); a block shorter than 64 bytes, or whose coded form
@@ -1037,3 +1036,60 @@ plus a few bytes per 8 MB) and `OsrepM6EncMem` (hash table, bit filter and match
 5–10 % of the block with `l512`, counted at its worst case). The decoder reads the whole stream,
 checks header, table and footer (`OsrepM6OrigSize`), allocates the original size and decodes in
 place (`OsrepM6Decode`, ~1 MB besides the stream and the output); a damaged stream is an error.
+
+### 6.14 `dict` (since 2026-11-27): replaces FreeArc's Dict
+
+`dict` is PArc's own dictionary preprocessor for text (`src/parc_dict.pas`), written to replace
+FreeArc's `dict` (Bulat Ziganshin, GPL) without reading its code; it is not derived from it.
+**`dict` blocks written before this change do not decode** (the stream starts with a version
+byte FreeArc's never had).
+
+Method string: `dict[:<block>][:p|f][:<N>%][:c<n>][:l<n>][:m<n>][:s<n>][:r<n>]`, also
+`b<block>`. Defaults: block 64 MB (at most 1 GB), N = 100. `p` says the back end is a context
+model when the chain does not say it; `f`, `c`, `l`, `m`, `s`, `r` are accepted for FreeArc's
+method strings and kept in the stored (canonical) text, but this encoder does not use them. The
+decoder needs only the block size (it bounds every stream value).
+
+The encoder's choices depend on the stages after `dict` in the chain (their codec picks one of
+five profiles: `lzma`/`4x4:lzma`, `plz`/`lz4`, `ppmd`, `cm`, `bwt`) and on the block length (blocks
+under 12 MB take lighter dictionaries), never on the thread count or the write sizes; nothing of that is in the stream. A coded block larger than N % of the input
+(N + 15 % with the `ppmd`, `cm` and `bwt` profiles) is stored.
+
+Stream: `U8 version` (3), then blocks until the end of the stream: `VInt Len` (1 ≤ Len ≤
+block size), `U8 mode`. `VInt` is LEB128 (bit 7 = more).
+
+- Mode 0: Len stored bytes.
+- Mode 1: `U8 N1` (one-byte codes), `U8 NP` (prefixes), `U8 flags` (bit 0: an escape code
+  follows; bit 1: capital conversion; other bits 0), then N1 + NP (+1) distinct code bytes: the
+  N1 one-byte codes, the NP prefixes, the escape; with bit 1: `U8 CAP` (a byte value that is not a
+  code) and `VInt TLen` (Len < TLen ≤ 2·Len: the length before the capitals are restored); else
+  TLen = Len. Then `VInt NW2` (two-byte entries, ≤ 256·NP), `VInt DictLen`, DictLen bytes of
+  entries, `VInt CodedLen` (≤ 2·TLen + 16), CodedLen bytes of coded text.
+
+Entries: N1 one-byte entries, then NW2 two-byte entries, each `U8 shared` (bytes shared with the
+previous entry of its group; 0 for the first entry of each group and at most the previous entry's
+length), `U8 new` (≥ 1), the new bytes; 2 ≤ shared + new ≤ 255. The entries must use exactly
+DictLen bytes (DictLen ≤ 257·(N1 + NW2) and ≤ Len + 2·(N1 + NW2)).
+
+Coded text, byte by byte: the i-th one-byte code stands for entry i; the j-th prefix and the next
+byte b for entry N1 + 256·j + b (it must exist); the escape and the next byte for that byte; any
+other byte for itself. The result must be exactly TLen bytes. With capital conversion, CAP and
+the next byte (which must be `a`..`z`) then become that byte in upper case, and the result must be
+exactly Len bytes. Anything else is a damaged block (`EArcCorrupt`).
+
+The encoder (informative): the block is cut into runs of blank bytes (space, tab, CR, LF, NUL)
+and runs of the other bytes (at most 255; the plz/lz4 profile joins a single space to the word
+after it); the distinct runs of the block, or of 32 one-megabyte chunks spread over it when it is
+larger than 32 MB, are counted; the candidate entries are the prefixes of those runs (all of
+them for runs seen 4 times or more, else one byte longer each time a string is seen again), and
+after each round of greedy longest-match parsing, the uses of the chosen entries and the strings
+that start at the bytes left as literals. Entries are scored by count × min(length − code cost,
+cap) for one-byte codes and count × (length − 3) for two-byte codes (fixed point), the best go to
+codes taken from unused byte values and then from rare ones (escaped where they stand for
+themselves); entries and code bytes are both in increasing byte order, so a code or a prefix
+groups strings that begin alike. The block is coded by greedy longest match over a trie of the
+entries. Integer arithmetic only: the same bytes on every platform.
+
+Memory: the encoder holds the block, its coded copy (at most the block) and, with capital
+conversion, a converted copy; its tables are bounded (about 40 MB for a 64 MB block). The decoder
+holds the output block (TLen bytes with capitals), the entries and a 64 KB input buffer.

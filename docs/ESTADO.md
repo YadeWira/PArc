@@ -1,4 +1,4 @@
-# PArc status (2026-11-26)
+# PArc status (2026-11-27)
 
 PArc is an archiver written in **Free Pascal** with its own format, **`.parc`**, for Windows 7+
 (x86/x64) and Linux x64. It does not read or write `.arc` and has no GUI: support for `.arc`
@@ -23,7 +23,7 @@ The rest of the FreeArc 0.67 tree is in git history (commit `82ea8d9`) and in Fr
 | phase | status |
 |---|---|
 | FreeArc/PArc bugs | ✅ closed (the `.arc` parity fixes remain as history; see tag `entrega-arc`) |
-| Ported codecs | ✅ closed; the file planning port (`ArhiveFileList.hs`) was replaced by the own `parc_solid` 2026-11-23 and 4x4 by the own `parc_4x4` 2026-11-24, see GPL-AUDIT.md (LZMA, LZ4, PPMd, Dict, LZP, Delta, MM, TTA, BCJ; DisPack replaced by an own x86/x64 filter 2026-11-23; Tornado was ported too and removed after 0.0.5, replaced by the own `plz`; REP replaced by OREP, MIT, 2026-11; SREP replaced by OSREP -m6, MIT, 2026-11-26; GRZip replaced by the own `bwt`, 2026-11-23; 4x4 replaced by an own stage, 2026-11-23) |
+| Ported codecs | ✅ closed; the file planning port (`ArhiveFileList.hs`) was replaced by the own `parc_solid` 2026-11-23 and 4x4 by the own `parc_4x4` 2026-11-24, see GPL-AUDIT.md (LZMA, LZ4, PPMd, Dict, LZP, Delta, MM, TTA, BCJ; Dict replaced by an own `dict` in the round-4 branch, 2026-11-27; DisPack replaced by an own x86/x64 filter 2026-11-23; Tornado was ported too and removed after 0.0.5, replaced by the own `plz`; REP replaced by OREP, MIT, 2026-11; SREP replaced by OSREP -m6, MIT, 2026-11-26; GRZip replaced by the own `bwt`, 2026-11-23; 4x4 replaced by an own stage, 2026-11-23) |
 | `.arc` compatibility | ❌ dropped: rejected with a message pointing to FreeArc-ex |
 | GUI | ❌ dropped |
 | `.zip/.7z/.rar` containers | ➡ moved to FreeArc-ex (tag `entrega-arc`) |
@@ -264,6 +264,232 @@ What makes this possible (all inside `.parc`; the codecs are unchanged):
   is smaller, as the sub-second part only on top of the `Time` column (tag 8): 6–10 % smaller
   directories with random nanoseconds.
 - Recovery is Reed-Solomon only; the `.arc` XOR scheme is gone.
+
+## Own `dict` replacing FreeArc's Dict (rounds 4–5, 2026-11-27 / 2026-12-17)
+
+`parc_dictenc.pas` (the port of FreeArc's Dict encoder) is deleted and `parc_dict.pas` is
+rewritten: PArc's own dictionary preprocessor, written from the method strings, the presets and
+the black-box output of the old filter (its dictionaries and coded text were dumped and studied;
+its code was not read). Stream v3 in [FORMATO-PARC.md §6.14](formato/FORMATO-PARC.md); old `dict`
+blocks no longer decode. Rounds 1–3 (branch `worktree-agent-a9000da7ce283bc54`, a token/substring
+design) are not used; their decoder layout (codes, prefixes, escape, front-coded entries) was
+kept as the starting point of the format.
+
+What it does (details in §6.14): the block is cut into blank and non-blank runs; the candidate
+entries are prefixes of the distinct runs and, after greedy longest-match re-parsing rounds, the
+strings that start where the parse left literals; one-byte codes go to entries by count × min(length
+− cost, cap) (frequency counts more than length), two-byte codes by count × (length − 3); codes
+come from unused byte values and then rare ones (escaped), both entries and codes in byte order.
+The parameters depend on the codec that follows dict in the chain (`SetTail`, like `orep`'s):
+
+| profile (back end) | two-byte groups | one-byte cap | rare values | rounds | space joins word | capitals |
+|---|---:|---:|---:|---:|---|---|
+| `lzma` (also inside `4x4`) | 128 | 3 bytes | ≤ Len/120000 | 2 | no | no |
+| `plz`, `lz4` | 32 | 2.5 bytes (code cost 1.5) | ≤ Len/60000 | 1 | yes | no |
+| `ppmd` | 4 | 4 bytes | ≤ Len/26000 | 1 | no | yes |
+| `cm` | 4 | 4 bytes | ≤ Len/60000 | 1 | no | no |
+| `bwt` | 16 | 4 bytes | ≤ Len/26000 | 1 | no | no |
+
+When fewer than 32 code bytes come out of that (a block that uses nearly every byte value), all
+profiles but `plz`/`lz4` also take the rarest values up to Len/800. Candidate prefixes come all
+at once only from runs seen 4 times or more; at most 1 M candidates.
+Blocks over 32 MB choose their dictionary from 32 one-megabyte chunks spread over the block (the
+whole block is coded). The `N%` of the method string is kept (N + 15 % for ppmd, cm and bwt, whose
+lighter dictionaries replace less).
+
+How it was tuned: on the presets' own dict blocks (`textblock.sh`/`mkcells.sh` rebuild, from an
+archive made by the old build, the exact files of the solid block that dict sees, in archive
+order, and its canonical chain), each cell's dict + back end in memory, old vs new; the earlier
+per-type tars and in-memory directory tars were misleading (other block composition; BWT's 8 MB
+blocks make a few KB of difference move the result by ±3 %).
+
+Baseline first (main `a05b8a6`, same sets, presets as they are): the old dict against the same
+presets with dict removed from every text chain (a build with `dict…+` cut out of
+`parc_presets.pas`; nothing committed). Dropping dict costs little on the mixed text set at the
+ppmd/cm/lzma-max presets (it even gains there: −0.27 … −0.64 % at -m5, -m9, -m9x, -mxx) but a lot
+on prose and with the LZ chains: prose +3.6 % (-m3), +4.3 % (-m3x), +10.5 % (-m4x), +7.0 % (-m5d),
++2.5 % (-m9x), +2.0 % (-m4), +1.2 % (-m5), +0.7 % (-m9), +1.0 % (-mxx); text +2.4 % (-m4x),
++0.5 % (-m3, -m4), +0.3 % (-m3x), +0.2 % (-m5d). Removing dict outright is therefore not a
+tenths-of-a-percent option for prose (`logs/ab_base.csv`).
+
+Each preset's dict block alone (the exact block and canonical chain of the old archive; dict +
+its back end in memory; bytes of that block; `scripts/cells.sh` in the work folder; measured
+before the last change of the lzma profile, whose cells are in the preset table below):
+
+| block | preset (T) | chain after dict | old | new | Δ |
+|---|---|---|---:|---:|---:|
+| prose 16.4 MB | -m3 (1) | `bwt:8mb:m1` | 3,399,178 | 3,489,496 | **+2.66 %** |
+| prose | -m3x (1, 4) | `plz:5` | 3,296,472 | 3,296,391 | −0.00 % |
+| prose | -m4 (1) | `lzp+ppmd:8` | 2,839,144 | 2,831,505 | −0.27 % |
+| prose | -m4x (1) | `lzma:normal:16` | 3,070,052 | 3,024,297 | −1.49 % |
+| prose | -m4x (4) | `4x4:lzma` | 3,073,767 | 3,026,306 | −1.54 % |
+| prose | -m5 (1) | `lzp+ppmd:13` | 2,830,087 | 2,822,163 | −0.28 % |
+| prose | -m5 (4) | `lzp+4x4:ppmd:12` | 2,831,764 | 2,820,239 | −0.41 % |
+| prose | -m5d (1) | `orep+delta+lzma` | 3,009,117 | 2,991,521 | −0.58 % |
+| prose | -m5d (4) | `orep+delta+4x4:lzma` | 3,010,201 | 2,992,814 | −0.58 % |
+| prose | -m9 (1, 4) | `lzp+ppmd:18` | 2,829,739 | 2,820,467 | −0.33 % |
+| prose | -m9x (1, 4) | `lzma:bt4:128` | 2,984,976 | 2,983,868 | −0.04 % |
+| prose 16.3 MB | -mxx (1, 4) | `lzp+cm` | 2,456,606 | 2,454,707 | −0.08 % |
+| text 33.4 MB | -m3 (1) | `bwt:8mb:m1` | 5,129,008 | 5,143,221 | **+0.28 %** |
+| text 53.1 MB | -m3x (1, 4) | `plz:5` | 8,912,315 | 8,890,576 | −0.24 % |
+| text 53.1 MB | -m4 (1) | `lzp+ppmd:8` | 8,110,108 | 8,069,070 | −0.51 % |
+| text 53.1 MB | -m4x (1) | `lzma:normal:16` | 7,899,470 | 7,771,404 | −1.62 % |
+| text 53.1 MB | -m4x (4) | `4x4:lzma` | 7,892,852 | 7,771,936 | −1.53 % |
+| text 53.1 MB | -m5 (1) | `lzp+ppmd:13` | 8,006,913 | 7,910,234 | −1.21 % |
+| text 53.1 MB | -m5 (4) | `lzp+4x4:ppmd:12` | 7,967,409 | 7,915,888 | −0.65 % |
+| text 53.1 MB | -m5d (1) | `orep+delta+lzma` | 7,701,253 | 7,538,713 | −2.11 % |
+| text 53.1 MB | -m5d (4) | `orep+delta+4x4:lzma` | 7,730,280 | 7,573,613 | −2.03 % |
+| text 43.6 MB | -m9 (1, 4) | `lzp+ppmd:18` | 6,652,406 | 6,626,099 | −0.40 % |
+| text 43.6 MB | -m9x (1, 4) | `lzma:bt4:128` | 6,322,396 | 6,265,393 | −0.90 % |
+| text 42.3 MB | -mxx (1, 4) | `lzp+cm` | 4,874,288 | 4,836,682 | −0.77 % |
+| document 15.9 MB | -m5 (4) | `lzp+4x4:ppmd:12` | 5,095,183 | 5,115,478 | **+0.40 %** |
+
+(-m3 and -m4 at T4 use the `exNt` chains, without dict.)
+
+Presets through `parc` (text 99 MB / 3,261 files, prose 18 MB, document 69 MB as directories;
+old = main `a05b8a6`, new = this branch; best of 3, 2 jobs at a time on 4-core slots, `parc t`
+for decompression; RSS = peak of the process; "no dict Δ" = the baseline build without dict):
+
+| set | preset | T | old size | new size | Δ | no dict Δ | comp old / new (s) | dec old / new (s) | comp RSS old / new (MB) | dec RSS old / new (MB) |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| text | -m3 | 1 | 15,168,022 | 15,197,373 | +0.19 % | +0.47 % | 6.92 / 7.40 | 2.98 / 3.06 | 109 / 110 | 85 / 85 |
+| text | -m3 | 4 | 14,578,554 | 14,578,554 | +0.00 % | +0.00 % | 3.34 / 3.25 | 0.73 / 0.69 | 154 / 156 | 95 / 95 |
+| text | -m4 | 1 | 14,764,446 | 14,723,408 | -0.28 % | +0.51 % | 11.40 / 11.72 | 4.94 / 5.29 | 318 / 335 | 340 / 318 |
+| text | -m4 | 4 | 14,379,655 | 14,379,655 | +0.00 % | +0.00 % | 5.22 / 5.28 | 1.04 / 1.04 | 169 / 169 | 84 / 86 |
+| text | -m5 | 1 | 14,387,186 | 14,290,507 | -0.67 % | -0.54 % | 15.94 / 16.17 | 5.57 / 5.94 | 369 / 369 | 365 / 344 |
+| text | -m5 | 4 | 14,361,677 | 14,310,156 | -0.36 % | -0.41 % | 7.73 / 7.68 | 3.21 / 2.92 | 669 / 682 | 319 / 358 |
+| text | -m9 | 1 | 14,095,114 | 14,068,807 | -0.19 % | -0.38 % | 26.97 / 25.31 | 5.36 / 5.04 | 678 / 690 | 698 / 677 |
+| text | -m9 | 4 | 14,095,114 | 14,068,807 | -0.19 % | -0.38 % | 12.04 / 11.98 | 4.73 / 5.00 | 1042 / 1053 | 699 / 678 |
+| text | -m3x | 1 | 16,338,044 | 16,316,305 | -0.13 % | +0.32 % | 6.15 / 6.00 | 0.87 / 0.81 | 189 / 153 | 119 / 94 |
+| text | -m3x | 4 | 15,600,047 | 15,578,308 | -0.14 % | +0.33 % | 3.77 / 3.90 | 0.48 / 0.48 | 296 / 273 | 170 / 144 |
+| text | -m4x | 1 | 14,550,394 | 14,469,545 | -0.56 % | +2.35 % | 12.74 / 13.66 | 1.23 / 1.21 | 165 / 131 | 139 / 108 |
+| text | -m4x | 4 | 14,454,974 | 14,363,683 | -0.63 % | +2.03 % | 6.83 / 7.19 | 0.87 / 0.68 | 273 / 284 | 127 / 102 |
+| text | -m9x | 1 | 13,755,452 | 13,717,255 | -0.28 % | -0.27 % | 30.10 / 30.27 | 1.23 / 1.17 | 480 / 479 | 122 / 98 |
+| text | -m9x | 4 | 13,755,452 | 13,717,255 | -0.28 % | -0.27 % | 12.07 / 12.49 | 0.70 / 0.65 | 790 / 831 | 169 / 146 |
+| text | -m5d | 1 | 14,081,462 | 13,955,288 | -0.90 % | +0.18 % | 19.16 / 19.91 | 1.32 / 1.26 | 370 / 389 | 175 / 148 |
+| text | -m5d | 4 | 14,124,501 | 14,021,158 | -0.73 % | +0.73 % | 9.40 / 10.09 | 0.83 / 0.77 | 710 / 665 | 155 / 178 |
+| text | -mxx | 1 | 12,523,674 | 12,486,068 | -0.30 % | -0.64 % | 54.99 / 59.02 | 35.46 / 38.17 | 445 / 445 | 203 / 199 |
+| text | -mxx | 4 | 12,523,674 | 12,486,068 | -0.30 % | -0.64 % | 33.18 / 36.54 | 32.56 / 36.02 | 896 / 915 | 465 / 469 |
+| text | -mex5 | 1 | 14,361,677 | 14,310,156 | -0.36 % |  | 15.74 / 15.81 | 5.22 / 5.45 | 338 / 338 | 225 / 229 |
+| text | -mex5 | 4 | 14,361,677 | 14,310,156 | -0.36 % |  | 7.58 / 7.47 | 3.10 / 2.89 | 662 / 682 | 317 / 359 |
+| prose | -m3 | 1 | 3,443,839 | 3,534,157 | +2.62 % | +3.59 % | 1.84 / 1.89 | 1.11 / 1.15 | 51 / 42 | 34 / 30 |
+| prose | -m3 | 4 | 3,671,378 | 3,671,378 | +0.00 % | +0.00 % | 0.44 / 0.42 | 0.31 / 0.33 | 48 / 50 | 29 / 31 |
+| prose | -m4 | 1 | 2,881,999 | 2,874,360 | -0.27 % | +2.00 % | 2.14 / 2.22 | 1.64 / 1.75 | 153 / 153 | 159 / 165 |
+| prose | -m4 | 4 | 3,565,703 | 3,565,703 | +0.00 % | +0.00 % | 0.72 / 0.72 | 0.48 / 0.47 | 42 / 42 | 28 / 27 |
+| prose | -m5 | 1 | 2,871,830 | 2,863,906 | -0.28 % | +1.17 % | 2.46 / 2.48 | 1.95 / 1.98 | 217 / 227 | 224 / 223 |
+| prose | -m5 | 4 | 2,873,681 | 2,862,156 | -0.40 % | +1.04 % | 1.99 / 2.06 | 1.64 / 1.60 | 232 / 224 | 159 / 149 |
+| prose | -m9 | 1 | 2,870,417 | 2,861,145 | -0.32 % | +0.69 % | 2.24 / 2.30 | 1.78 / 1.90 | 284 / 291 | 291 / 288 |
+| prose | -m9 | 4 | 2,870,417 | 2,861,145 | -0.32 % | +0.69 % | 2.33 / 2.43 | 1.93 / 2.10 | 290 / 296 | 293 / 289 |
+| prose | -m3x | 1 | 3,343,106 | 3,343,025 | -0.00 % | +4.25 % | 1.04 / 1.06 | 0.15 / 0.13 | 70 / 59 | 47 / 42 |
+| prose | -m3x | 4 | 3,342,011 | 3,341,930 | -0.00 % | +4.25 % | 0.98 / 1.06 | 0.16 / 0.14 | 76 / 65 | 49 / 44 |
+| prose | -m4x | 1 | 3,114,627 | 3,090,734 | -0.77 % | +10.54 % | 2.47 / 2.43 | 0.30 / 0.25 | 59 / 52 | 45 / 36 |
+| prose | -m4x | 4 | 3,118,496 | 3,092,454 | -0.84 % | +10.38 % | 2.22 / 2.50 | 0.28 / 0.29 | 51 / 58 | 40 / 31 |
+| prose | -m9x | 1 | 3,025,709 | 3,019,653 | -0.20 % | +2.47 % | 3.03 / 3.33 | 0.27 / 0.25 | 140 / 131 | 45 / 36 |
+| prose | -m9x | 4 | 3,025,709 | 3,019,653 | -0.20 % | +2.47 % | 2.22 / 2.58 | 0.27 / 0.24 | 159 / 162 | 47 / 38 |
+| prose | -m5d | 1 | 3,050,831 | 3,037,862 | -0.43 % | +7.01 % | 2.63 / 2.91 | 0.29 / 0.27 | 127 / 126 | 61 / 51 |
+| prose | -m5d | 4 | 3,052,080 | 3,040,777 | -0.37 % | +6.99 % | 2.63 / 2.89 | 0.29 / 0.28 | 120 / 118 | 53 / 44 |
+| prose | -mxx | 1 | 2,532,258 | 2,530,359 | -0.07 % | +0.96 % | 12.51 / 12.73 | 12.39 / 12.22 | 290 / 293 | 181 / 181 |
+| prose | -mxx | 4 | 2,532,258 | 2,530,359 | -0.07 % | +0.96 % | 11.59 / 11.65 | 11.67 / 11.55 | 295 / 299 | 258 / 258 |
+| prose | -mex5 | 1 | 2,873,681 | 2,862,156 | -0.40 % |  | 2.29 / 2.39 | 1.87 / 1.80 | 223 / 217 | 154 / 143 |
+| prose | -mex5 | 4 | 2,873,681 | 2,862,156 | -0.40 % |  | 2.09 / 2.35 | 1.68 / 1.91 | 232 / 224 | 159 / 149 |
+| document | -m3 | 1 | 34,139,742 | 34,144,717 | +0.01 % | -0.01 % | 3.72 / 3.94 | 1.75 / 1.83 | 89 / 89 | 73 / 73 |
+| document | -m3 | 4 | 34,047,004 | 34,047,004 | +0.00 % | +0.00 % | 2.60 / 2.61 | 0.53 / 0.53 | 154 / 160 | 94 / 89 |
+| document | -m4 | 1 | 33,863,064 | 33,854,813 | -0.02 % | +0.02 % | 8.06 / 7.91 | 3.46 / 3.24 | 192 / 197 | 182 / 172 |
+| document | -m4 | 4 | 33,807,135 | 33,807,135 | +0.00 % | +0.00 % | 4.50 / 4.48 | 0.64 / 0.65 | 168 / 164 | 102 / 102 |
+| document | -m5 | 1 | 33,714,100 | 33,689,975 | -0.07 % | -0.06 % | 12.16 / 12.03 | 3.89 / 3.97 | 479 / 479 | 238 / 225 |
+| document | -m5 | 4 | 33,622,715 | 33,643,010 | +0.06 % | +0.11 % | 4.91 / 4.91 | 2.70 / 2.63 | 633 / 666 | 240 / 245 |
+| document | -m9 | 1 | 33,379,320 | 33,374,027 | -0.02 % | -0.00 % | 18.90 / 17.96 | 3.07 / 3.07 | 538 / 538 | 194 / 168 |
+| document | -m9 | 4 | 33,379,320 | 33,374,027 | -0.02 % | -0.00 % | 10.63 / 10.54 | 1.56 / 1.58 | 622 / 621 | 305 / 288 |
+| document | -m3x | 1 | 34,715,623 | 34,670,321 | -0.13 % | -0.13 % | 3.41 / 3.10 | 0.68 / 0.61 | 76 / 71 | 49 / 44 |
+| document | -m3x | 4 | 34,612,547 | 34,567,243 | -0.13 % | -0.13 % | 2.31 / 2.25 | 0.32 / 0.33 | 190 / 180 | 114 / 105 |
+| document | -m4x | 1 | 33,999,651 | 33,916,648 | -0.24 % | -0.00 % | 7.59 / 7.70 | 0.78 / 0.87 | 75 / 75 | 44 / 44 |
+| document | -m4x | 4 | 34,680,764 | 34,593,178 | -0.25 % | -0.00 % | 3.78 / 3.86 | 0.45 / 0.46 | 192 / 200 | 105 / 100 |
+| document | -m9x | 1 | 33,467,669 | 33,487,259 | +0.06 % | +0.03 % | 19.20 / 18.87 | 1.59 / 1.58 | 609 / 608 | 75 / 74 |
+| document | -m9x | 4 | 33,467,669 | 33,487,259 | +0.06 % | +0.03 % | 10.71 / 10.99 | 1.58 / 1.57 | 693 / 692 | 98 / 89 |
+| document | -m5d | 1 | 33,671,465 | 33,694,035 | +0.07 % | -0.03 % | 13.77 / 13.51 | 1.72 / 1.71 | 479 / 479 | 118 / 118 |
+| document | -m5d | 4 | 33,639,303 | 33,661,534 | +0.07 % | -0.04 % | 5.09 / 5.17 | 1.16 / 1.21 | 717 / 673 | 132 / 122 |
+| document | -mxx | 1 | 33,134,097 | 32,942,504 | -0.58 % | -0.00 % | 28.16 / 29.60 | 16.99 / 16.99 | 507 / 506 | 181 / 180 |
+| document | -mxx | 4 | 33,134,097 | 32,942,504 | -0.58 % | -0.00 % | 9.91 / 9.90 | 9.52 / 9.58 | 964 / 955 | 475 / 474 |
+| document | -mex5 | 1 | 33,622,715 | 33,643,010 | +0.06 % |  | 12.62 / 11.82 | 4.29 / 3.91 | 346 / 346 | 160 / 159 |
+| document | -mex5 | 4 | 33,622,715 | 33,643,010 | +0.06 % |  | 5.18 / 5.09 | 3.00 / 2.95 | 633 / 654 | 232 / 238 |
+
+Status (what this branch does and does not achieve):
+
+- **Size**: every cell ties or wins except **-m3 at T1** (dict + `bwt:8mb`): text +0.19 %, prose
+  +2.6 % (the dict block alone: +0.28 % and +2.66 %). No profile tried beats the old filter there
+  (light, heavy, LZ-like, PPMd-like, with or without capitals or spaces joined): BWT's 8 MB blocks
+  make the result move by ±1.5 % when the input shifts by a few KB (the old filter's own result
+  on that block ranges 3.38–3.46 MB when 1–500 KB are cut from the front; the new one 3.46–3.49
+  MB), and on average the old one is still about 1.7 % smaller there. At T4, -m3 and -m4 use
+  the `exNt` chains without dict (tie). Document set: the dict block at -m5/-mex5 (15.9 MB of
+  .COM/.HLP/.DOC files in the text group, every byte value used) is +0.40 % (archive +0.1 %).
+- **Compression time**: dict alone is about as fast as the old one on 50 MB blocks and up to
+  ~15 % slower on 16 MB prose blocks (the whole block is analysed below 32 MB; the lzma profile
+  does two re-parsing rounds). Through the presets most cells are within ±5 % (the machine's
+  noise is about that); over +10 %: prose -m4x T4 (+13 %), -m9x (+10 %, +16 % at T4), -m5d T1
+  (+11 %), -mex5 T4 (+12 %), text -mxx T4 (+10 %).
+- **Decompression time**: the dict decoder is as fast or faster (streaming); where the new
+  dictionary is lighter the back end decodes more symbols: text -mxx +8…11 %, -m4/-m5 T1 +6…7 %
+  (but -m5 T4 −9 %), prose -m9 +7…9 %. Elsewhere equal or faster.
+- **Memory**: the encoder keeps no second copy of the block (coded text in 1 MB chunks, then
+  copied into the input buffer and emitted in one write); its tables are bounded by the 32 MB
+  sample. Compression RSS through the presets is within ±5 % of the old one (up to +41 MB of
+  790 MB at text -m9x T4; −35 MB at text -m3x/-m4x T1). Decompression RSS is lower almost
+  everywhere (64 KB input buffer instead of the whole coded block).
+- **Fresh data** (not used for tuning: 2,500 other files of the corpus `text` folder, 59 MB, and
+  600 html/txt/xml/rtf/tex files of its `document` folder, 9 MB; T1, one run): text2 wins or
+  ties except -m3 (+0.18 %), -m3x (+0.12 %) and -m4x (+0.11 %); the HTML-heavy prose2 loses at
+  the LZ presets (-m3x +2.1 % (stored), -m4x +1.5 %, -m5d +1.4 %, -m9x +1.4 %) and -m3 (+0.8 %),
+  -m4 (+0.2 %), ties -m5/-m9 and wins -mxx (−0.2 %). The profiles are fitted to the three sets
+  above and do not generalise fully: markup-heavy text is where the old filter is still better.
+
+Tests (2026-11-27, linux64, `PARC_THREADS=4`): the whole suite (`tests/*.sh` but `fixes.sh`)
+passes; `bench_vs_freearc.sh` needs `ARC_EXE` (not run). `tests/dict.sh` 169 ok (it found a bug
+fixed on the way: after a capital-converted block the stage could overrun the next block);
+`filters_cross.sh` 180 ok (dict bytes identical on linux64/-noasm, linux32, linuxarm64, win64,
+win32); `determinism.sh` 67 ok; `thread_budget.py` 83 ok, 1 failure (`srep -s-` at N=3), which
+main `a05b8a6` also fails on this machine (2–3 failures there: that one and `-m3 -s-`).
+
+Round 5 (2026-12-17, short round before the merge):
+
+- **The -m3 loss was bwt's, not dict's.** With `a`, bwt cut every piece of a block that its
+  segmenter had cut into quarters of the block size; on the prose set that cost 15–19 %
+  (dict + bwt block 3,527,088 → 2,888,466 bytes without the quarters) and it moved by ±1.5 % with a
+  few KB of shift, which is what made the round-4 tuning look hopeless. The quarters are gone
+  (text, documents, tables and images also gain 0.1–0.4 %, time equal or lower, memory about
+  the same). With whole pieces, dict's -m3 cell was +0.39 % (prose) / +0.28 % (text).
+- **Small blocks.** Round 4 tuned on 16–53 MB blocks; on 3.3 MB blocks of prose, text and HTML
+  (and the 4.7 MB prose2 set) every profile lost 1–6 % to the old filter. Blocks under 12 MB now
+  take fewer two-byte groups and give fewer rare byte values away (lzma: 8 groups, Len/50000;
+  ppmd: 1, Len/200000; cm: 2, Len/200000; plz: 8, Len/50000, one-byte code cost 2). The bwt
+  profile takes 2 groups and Len/200000 at any size; the lzma profile Len/200000 on large blocks.
+  Under 2 MB the ppmd, cm and bwt profiles take no two-byte entries and lzma/plz one group
+  (`tests/cm.sh`, 20 copies of USO.md, 700 KB: round 4 had -m9 14,241 / -mxx 13,508 bytes against
+  main's 11,320 / 10,877; now about 11,700 / 11,500).
+- Dict blocks alone (two steps, the same new back end for both; 97 cells: the presets' blocks of
+  text, prose, document, text2, prose2, and 7.8 MB / 3.3 MB / 1 MB cuts of prose, text and HTML,
+  and the 700 KB USO.md×20 file): every large text block wins (−0.03…−2.96 %), prose at every
+  size wins or ties except a few LZ/cm cells (+0.15…0.75 %); larger in 47 of 97 cells, mostly
+  HTML/XML with the LZ chains (+1.5…2.9 %), HTML with the others (+0.2…0.95 %), 1–3.3 MB text
+  with the LZ chains and cm (+0.05…0.74 %), the document block at -m5 T4 (+0.40 %) and the
+  degenerate USO.md×20 (+1.6…7.8 %: the old filter's dictionary fits 20 identical copies better).
+- Presets through `parc` (main `0298cf3` vs this branch, one run each, sets as above plus text2
+  and prose2): size wins or ties in 53 of 60 cells; prose -m3 −16.1 % (T1) / −19.4 % (T4), text
+  −0.06…−1.62 %, text2 −0.07…−0.81 %; losses: prose2 -m4 +0.37 %, -mxx +0.42 %, -m9x +0.31 %,
+  -m4x +0.12 %, -m5d +0.08 %; document -m5 T4 / -m9x / -m5d +0.06…0.07 %. Compression time is
+  within noise except the lzma chains on text (-m4x/-m9x/-m5d T1 +8…13 %, as in round 4) and
+  -mxx (+8 %); decompression equal except text -mxx (+11 %, lighter dictionary, more CM work).
+
+Tests (2026-12-18, linux64, `PARC_THREADS=4`): the whole suite (`tests/*.sh` but `fixes.sh` and
+`bench_vs_freearc.sh`) passes; after the last change cm, dict, smoke, policy, solid, bwt,
+`filters_cross.sh` (180 ok: same bytes on linux64/-noasm, linux32, linuxarm64, win64, win32) and
+`determinism.sh` (67 ok) again. `thread_budget.py` 83 ok, 1 failure (`srep -s-` at N=3, as on main).
+
+What is left: markup (HTML/XML) with the LZ chains, and the dictionary selection time on the
+lzma profile.
+
+Work files: `/mnt/IA_LAB/agentes/PArc/dict4/` (round 4) and `/mnt/IA_LAB/agentes/PArc/dict5/`
+(round 5: `cells2.sh` two-step cells, `mkcells.sh`, `ab.sh`, `table.py`, `logs/ab_r5.csv`).
 
 ## Own container format and recovery record (2026-11-26)
 
@@ -1725,8 +1951,9 @@ output has few runs (under 1/8 of the bytes against the fast coder, under 30 % a
 static one) take the adaptive coder, which there costs little more and is 2–13 % smaller.
 The encoder **cuts blocks where order-1 statistics change** (a 1-in-8 sample, integer costs,
 a split must save 1/32 + 6 KB; −7 % on a solid block of many text formats), and with
-`a` uses blocks of 3/4 of the block size at `m1` (half at `m2`..`m4`) and quarter pieces of
-mixed data, which keeps the threads' memory below GRZip's. Blocks are coded and decoded in
+`a` uses blocks of 3/4 of the block size at `m1` (half at `m2`..`m4`), which keeps the threads'
+memory below GRZip's. (Until 2026-12-17 the pieces of a cut block were also cut into quarters
+with `a`: that cost 15–19 % on prose collections and gained nowhere, so it was removed.) Blocks are coded and decoded in
 parallel within the `PARC_THREADS` budget; the pieces of a cut block go to their jobs as slices
 of the buffer (no copies), and the job queue grows past threads + 1 only while the input held by
 the queued jobs stays within 3/2 of what the first queue holds with full blocks; the output does not depend on the threads or the platform
@@ -2287,7 +2514,8 @@ bash tests/4x4.sh                 # 4x4: inner plz/lz4/lzma/ppmd, 1/4/8 hilos, r
 bash tests/plz_cross.sh           # plz: mismos bytes en linux64/linux32/linuxarm64 (QEMU)/win64/win32 (Wine)
 bash tests/delta.sh               # delta: tablas sintéticas de cada formato, trozos al azar, asm == Pascal, dañados
 bash tests/lzp.sh                 # lzp: parámetros de los presets y extremos, trozos al azar, dañados
-bash tests/filters_cross.sh       # delta/lzp: mismos bytes en linux64/linux32/linuxarm64/win64/win32
+bash tests/dict.sh                # dict: perfiles por back end, extremos, trozos al azar, dañados, presets
+bash tests/filters_cross.sh       # delta/lzp/dispack/bwt/dict: mismos bytes en linux64/linux32/linuxarm64/win64/win32
 bash tests/mmtta.sh               # tta/mm: detección, ida y vuelta en todos los niveles, trozos al azar, C con y sin SIMD, dañados, presets
 bash tests/mmtta_cross.sh         # tta/mm: mismos bytes en linux64/linux32/linuxarm64 (QEMU)/win64/win32 (Wine)
 bash tests/cm_cross.sh            # cm: mismos bytes en linux64 (SSE2 y C)/linux32/linuxarm64 (NEON)/win64/win32
