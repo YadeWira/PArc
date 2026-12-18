@@ -28,7 +28,7 @@ ck() { if eval "$2"; then pass=$((pass+1)); else fail=$((fail+1)); echo "  FAIL 
 
 echo '-- presets'
 "$T" decode "$ROOT/tests/policy_methods.txt" 1 2 3 4 8 > dec.txt
-ck "decode checksum (same as the replaced code)" '[ "$(md5sum < dec.txt | cut -c1-32)" = afb598ff6c3612874816cb408f75f674 ]'
+ck "decode checksum (same as the replaced code)" '[ "$(md5sum < dec.txt | cut -c1-32)" = b56241460d0343096623888eb08d63af ]'
 printf '%s\n' 0 1 2 3 4 5 9 x xx 5x ex5 5d 5t 3/\$obj=2b 'lzma/$text=ppmd' 'xlzma:64m' 'eplz:3' '(|x)lzma' 'lzma||ppmd' '5/$text=' > sub.txt
 "$T" decode sub.txt 1 4 > sub.out
 cat > sub.exp <<'EOF'
@@ -44,10 +44,10 @@ cat > sub.exp <<'EOF'
 [4] c4 => {=orep:96m:l512+exe+delta+4x4:lzma:24mb:normal:20:mc6:lc5:pb1} {$obj=orep:96m:l512+delta+4x4:lzma:24mb:normal:20:mc6:lc5:pb1} {$text=bwt:m1:h20:a} {$compressed=orep:96m:l512+4x4:plz:3} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
 [5] c1 => {=orep:96m:l512+exe+delta+lzma:96m:normal:32:bt4:mc8:lc4:pb1} {$obj=orep:96m:l512+delta+lzma:96m:normal:32:bt4:mc8:lc4:pb1} {$text=dict:p:64m:80%+lzp:80m:105:d1m:s32:h22:92%+ppmd:13:192m:a} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
 [5] c4 => {=orep:96m:l512+exe+delta+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$obj=orep:96m:l512+delta+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$text=dict:p:64m:80%+lzp:80m:105:d1m:s32:h22:92%+4x4:b7mb:ppmd:12:192m:a} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
-[9] c1 => {=orep:2040m:l512+exe+delta+lzma:254m:max} {$obj=orep:2040m:l512+delta+lzma:254m:max} {$text=dict:p:128m:75%:l8192:m800:s250+lzp:160m:145:d1m:s32:h23:90%+ppmd:18:512m} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
-[9] c4 => {=orep:2040m:l512+exe+delta+lzma:254m:max} {$obj=orep:2040m:l512+delta+lzma:254m:max} {$text=dict:p:128m:75%:l8192:m800:s250+lzp:160m:145:d1m:s32:h23:90%+ppmd:18:512m} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
-[x] c1 => {=orep:2040m:l512+exe+delta+lzma:254m:max} {$obj=orep:2040m:l512+delta+lzma:254m:max} {$text=dict:p:128m:75%:l8192:m800:s250+lzp:160m:145:d1m:s32:h23:90%+ppmd:18:512m} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
-[x] c4 => {=orep:2040m:l512+exe+delta+lzma:254m:max} {$obj=orep:2040m:l512+delta+lzma:254m:max} {$text=dict:p:128m:75%:l8192:m800:s250+lzp:160m:145:d1m:s32:h23:90%+ppmd:18:512m} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
+[9] c1 => {=orep:2040m:l512+exe+delta+lzma:254m:max} {$obj=orep:2040m:l512+delta+lzma:254m:max} {$text=dict:p:128m:75%:l8192:m800:s250+lzp:160m:145:d1m:s32:h23:90%+ppmd:18:512m:a} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
+[9] c4 => {=orep:2040m:l512+exe+delta+lzma:254m:max} {$obj=orep:2040m:l512+delta+lzma:254m:max} {$text=dict:p:128m:75%:l8192:m800:s250+lzp:160m:145:d1m:s32:h23:90%+ppmd:18:512m:a} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
+[x] c1 => {=orep:2040m:l512+exe+delta+lzma:254m:max} {$obj=orep:2040m:l512+delta+lzma:254m:max} {$text=dict:p:128m:75%:l8192:m800:s250+lzp:160m:145:d1m:s32:h23:90%+ppmd:18:512m:a} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
+[x] c4 => {=orep:2040m:l512+exe+delta+lzma:254m:max} {$obj=orep:2040m:l512+delta+lzma:254m:max} {$text=dict:p:128m:75%:l8192:m800:s250+lzp:160m:145:d1m:s32:h23:90%+ppmd:18:512m:a} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
 [xx] c1 => {=orep:2040m:l512+exe+delta+lzma:254m:max} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0} {$text=dict:p:128m:75%:l8192:m800:s250+lzp:160m:145:d1m:s32:h23:90%+cm} {$binary=orep:64m:l512:a1+exe+delta+cm} {$obj=orep:64m:l512:a1+exe+delta+cm}
 [xx] c4 => {=orep:2040m:l512+exe+delta+lzma:254m:max} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0} {$text=dict:p:128m:75%:l8192:m800:s250+lzp:160m:145:d1m:s32:h23:90%+cm} {$binary=orep:64m:l512:a1+exe+delta+cm} {$obj=orep:64m:l512:a1+exe+delta+cm}
 [5x] c1 => {=exe+delta+lzma:96m:normal:32:bt4:mc8:lc4:pb1} {$obj=delta+lzma:96m:normal:32:bt4:mc8:lc4:pb1} {$text=dict:128m:75%+lzma:96m:normal:32:bt4:mc8:lc4:pb1} {$wav=tta:m1} {$bmp=mm+lzma:96m:normal:32:bt4:mc8:lc4:pb1}
@@ -190,14 +190,14 @@ for L in 1 2 3 5 9 x 5x ex3 3d; do
   PARC_THREADS=2 "$PARC" a a.parc tree -m$L -y >/dev/null 2>&1 && "$PARC" x a.parc -dpout -y >/dev/null 2>&1
   ck "-m$L round trip" 'diff -r tree out/tree >/dev/null 2>&1'
 done
-# ppmd:<order>:<mem>:a (the -m4/-m5 text chains): the model follows how long one kind of data
+# ppmd:<order>:<mem>:a (the -m4..-m9 text chains): the model follows how long one kind of data
 # runs in the block (bytes per extension, weighted): many small files of different kinds get
 # the smallest model (16 MB), one big text file <order> * its size (up to the preset's memory)
 mkdir -p pmix pone
 for i in $(seq 1 40); do head -c $((i * 9000)) text | tail -c 9000 > pmix/f$i.e$i; done
 for i in $(seq 1 40); do cat text; done | head -c 4000000 > pone/big.txt
 ppmdof() { "$PARC" lb "$1" 2>/dev/null | grep -o 'ppmd:[0-9]*:[0-9a-z]*' | head -1; }
-for c in "pmix 4 ppmd:8:16mb" "pone 4 ppmd:8:31mb" "pone 5 ppmd:13:50mb"; do
+for c in "pmix 4 ppmd:8:16mb" "pone 4 ppmd:8:31mb" "pone 5 ppmd:13:50mb" "pone 6 ppmd:18:69mb" "pmix 9 ppmd:18:16mb"; do
   read -r dir lv exp <<< "$c"
   rm -f a.parc; rm -rf out
   PARC_THREADS=1 "$PARC" a a.parc "$dir" -m$lv -y >/dev/null 2>&1 && "$PARC" x a.parc -dpout -y >/dev/null 2>&1

@@ -132,13 +132,14 @@ const
     // ppmd:<order>:<mem>:a: the model memory follows the block (parc_canon.ResolveAutoPpmd):
     // <order> * the bytes one extension holds on average, 16 MB to <mem>. A block of many
     // kinds of text gets a small model that restarts often and follows each new kind (text set
-    // -m4 -1.3 %, -m5 -0.8 % against 192 MB); one big text keeps the big model
+    // -m4 -1.3 %, -m5 -0.8 %, -m6..-mx -0.8 % against 192/512 MB); one big text keeps the big
+    // model
     (Name: 'Nt'; Lo: 1; Hi: 1; Group: ''; Chain: 'Nb'; MtAt: 0; MtChain: ''),
     (Name: 'Nt'; Lo: 2; Hi: 2; Group: ''; Chain: 'bwt:m4:8m:32:h18:a:e1'; MtAt: 2; MtChain: 'exNt'),
     (Name: 'Nt'; Lo: 3; Hi: 3; Group: ''; Chain: 'dict:p:64m:85%+bwt:m1:8m:32:h20:a'; MtAt: 2; MtChain: 'exNt'),
     (Name: 'Nt'; Lo: 4; Hi: 4; Group: ''; Chain: 'dict:p:64m:80%+lzp:64m:105:d1m:s32:h22:92%+ppmd:8:192m:a'; MtAt: 2; MtChain: 'exNt'),
     (Name: 'Nt'; Lo: 5; Hi: 5; Group: ''; Chain: 'dict:p:64m:80%+lzp:80m:105:d1m:s32:h22:92%+ppmd:13:192m:a'; MtAt: 2; MtChain: 'exNt'),
-    (Name: 'Nt'; Lo: 6; Hi: 9; Group: ''; Chain: 'dict:p:128m:75%:l8192:m800:s250+lzp:160m:145:d1m:s32:h23:90%+ppmd:18:512m'; MtAt: 0; MtChain: ''),
+    (Name: 'Nt'; Lo: 6; Hi: 9; Group: ''; Chain: 'dict:p:128m:75%:l8192:m800:s250+lzp:160m:145:d1m:s32:h23:90%+ppmd:18:512m:a'; MtAt: 0; MtChain: ''),
     (Name: 'exNt'; Lo: 1; Hi: 1; Group: ''; Chain: 'exNb'; MtAt: 0; MtChain: ''),
     (Name: 'exNt'; Lo: 2; Hi: 2; Group: ''; Chain: 'bwt:m4:h20:a:e1'; MtAt: 0; MtChain: ''),
     (Name: 'exNt'; Lo: 3; Hi: 3; Group: ''; Chain: 'bwt:m2:h20:a'; MtAt: 0; MtChain: ''),
