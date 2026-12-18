@@ -591,6 +591,15 @@ ALWAYS i32 dec_body(state_t *S, i32 *x, usize frames, const u8 *rc, usize rclen,
 #define CFG_ARGS c->nf, c->order[0], c->shift[0], c->order[1], c->shift[1], c->order[2], c->shift[2], \
   c->a1, c->a2, c->a3, c->s2shift, c->s2step, c->ms, c->r1
 
+#define ENC_FN(NAME, ...) \
+  static __attribute__((noinline)) i32 NAME(state_t *S, i32 *x, usize frames, u8 *rc, usize rccap, usize *rclen, \
+                                             u8 *raw, usize rawcap, usize *rawlen) \
+  { return enc_body(S, x, frames, rc, rccap, rclen, raw, rawcap, rawlen, __VA_ARGS__); }
+ENC_FN(enc_spec1, 1, 16, 12, 0, 0, 0, 0, 32, 16, 8, 12, 4, 1, 7)
+ENC_FN(enc_spec2, 1, 32, 13, 0, 0, 0, 0, 32, 16, 8, 12, 4, 1, 5)
+ENC_FN(enc_spec3, 2, 256, 15, 16, 12, 0, 0, 32, 16, 8, 12, 4, 1, 1)
+ENC_FN(enc_spec4, 2, 256, 15, 16, 12, 0, 0, 32, 16, 8, 12, 4, 1, 0)
+
 /* Encodes frames x nch samples of x (interleaved; x is changed).
    Returns 0, or -1 when the coded frame does not fit the buffers. */
 i32 ttac_encode(void *st, i32 *x, usize frames, u8 *rc, usize rccap, usize *rclen,
@@ -598,16 +607,33 @@ i32 ttac_encode(void *st, i32 *x, usize frames, u8 *rc, usize rccap, usize *rcle
 {
   state_t *S = (state_t *)st;
   const ttac_cfg *c = &S->cfg;
-  SPECS(ENC_SPEC)
+  if (CFG_IS(1, 16, 12, 0, 0, 0, 0, 32, 16, 8, 12, 4, 1, 7)) return enc_spec1(S, x, frames, rc, rccap, rclen, raw, rawcap, rawlen);
+  if (CFG_IS(1, 32, 13, 0, 0, 0, 0, 32, 16, 8, 12, 4, 1, 5)) return enc_spec2(S, x, frames, rc, rccap, rclen, raw, rawcap, rawlen);
+  if (CFG_IS(2, 256, 15, 16, 12, 0, 0, 32, 16, 8, 12, 4, 1, 1)) return enc_spec3(S, x, frames, rc, rccap, rclen, raw, rawcap, rawlen);
+  if (CFG_IS(2, 256, 15, 16, 12, 0, 0, 32, 16, 8, 12, 4, 1, 0)) return enc_spec4(S, x, frames, rc, rccap, rclen, raw, rawcap, rawlen);
   return enc_body(S, x, frames, rc, rccap, rclen, raw, rawcap, rawlen, CFG_ARGS);
 }
+
+/* each configuration's decoder in its own function: inlined all together into ttac_decode,
+   gcc ran out of registers in the per-sample loop (spills on the sample-to-sample chain) */
+#define DEC_FN(NAME, ...) \
+  static __attribute__((noinline)) i32 NAME(state_t *S, i32 *x, usize frames, const u8 *rc, usize rclen, \
+                                             const u8 *raw, usize rawlen) \
+  { return dec_body(S, x, frames, rc, rclen, raw, rawlen, __VA_ARGS__); }
+DEC_FN(dec_spec1, 1, 16, 12, 0, 0, 0, 0, 32, 16, 8, 12, 4, 1, 7)
+DEC_FN(dec_spec2, 1, 32, 13, 0, 0, 0, 0, 32, 16, 8, 12, 4, 1, 5)
+DEC_FN(dec_spec3, 2, 256, 15, 16, 12, 0, 0, 32, 16, 8, 12, 4, 1, 1)
+DEC_FN(dec_spec4, 2, 256, 15, 16, 12, 0, 0, 32, 16, 8, 12, 4, 1, 0)
 
 /* Decodes frames x nch samples into x.  Returns 0, or 1 for a damaged frame. */
 i32 ttac_decode(void *st, i32 *x, usize frames, const u8 *rc, usize rclen, const u8 *raw, usize rawlen)
 {
   state_t *S = (state_t *)st;
   const ttac_cfg *c = &S->cfg;
-  SPECS(DEC_SPEC)
+  if (CFG_IS(1, 16, 12, 0, 0, 0, 0, 32, 16, 8, 12, 4, 1, 7)) return dec_spec1(S, x, frames, rc, rclen, raw, rawlen);
+  if (CFG_IS(1, 32, 13, 0, 0, 0, 0, 32, 16, 8, 12, 4, 1, 5)) return dec_spec2(S, x, frames, rc, rclen, raw, rawlen);
+  if (CFG_IS(2, 256, 15, 16, 12, 0, 0, 32, 16, 8, 12, 4, 1, 1)) return dec_spec3(S, x, frames, rc, rclen, raw, rawlen);
+  if (CFG_IS(2, 256, 15, 16, 12, 0, 0, 32, 16, 8, 12, 4, 1, 0)) return dec_spec4(S, x, frames, rc, rclen, raw, rawlen);
   return dec_body(S, x, frames, rc, rclen, raw, rawlen, CFG_ARGS);
 }
 

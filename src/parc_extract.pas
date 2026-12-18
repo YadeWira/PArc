@@ -433,6 +433,8 @@ begin
     Jobs[n].Opt := Opt;
     Inc(n);
   end;
+  for i := 0 to Count - 1 do
+    Jobs[i].LazyStages := LazyStagesFor(A.DataBlocks[Jobs[i].BlockIndex].OrigSize, Total);
 
   // Mensajes y estadísticas en orden de bloque, como el camino serial; el progreso lo suma
   // este hilo con lo que va avisando cada trabajo (también con un solo bloque: así se ve)
@@ -611,6 +613,7 @@ begin
     Jobs[n].A := A;
     Jobs[n].BlockIndex := b;
     Jobs[n].TempName := Tmp;
+    Jobs[n].LazyStages := LazyStagesFor(A.DataBlocks[b].OrigSize, Total);
     Inc(n);
   end;
 
@@ -1031,6 +1034,7 @@ var
   b, i, k, m, Count, LastWanted, Threads, Cur: Integer;
   Jobs: array of TExtractBlockJob;
   Est: array of Int64;
+  Total: Int64;
   Pool: TJobPool;
   Names: TStrIntMap;
   Name: string;
@@ -1078,6 +1082,7 @@ begin
   end;
 
   SetLength(Jobs, Count);
+  Total := 0;
   Shared := TExtractShared.Create;
   try
     k := 0;
@@ -1093,8 +1098,11 @@ begin
       Jobs[k].Opt := Opt;
       Jobs[k].Mode := Mode;
       Jobs[k].Shared := Shared;
+      Inc(Total, A.DataBlocks[b].OrigSize);
       Inc(k);
     end;
+    for i := 0 to Count - 1 do
+      Jobs[i].LazyStages := LazyStagesFor(A.DataBlocks[Jobs[i].BlockIndex].OrigSize, Total);
     Cur := 0;
     Pool := TJobPool.Create(Threads, Count);
     Pool.Share := BudgetThreads div Threads;
