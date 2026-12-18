@@ -95,3 +95,19 @@ deleted), own canonical methods and limits (`parc_canon.pas`), own data-type det
   `313a124`) and SREP is replaced by OSREP (2026-11-26). What is left before the switch: the
   notices/LICENSE steps above (Dict is replaced in the dict round 4 branch, 2026-11-27; the
   container and recovery layouts are done, 2026-11-26).
+
+## 4. Done: MIT (2026-12-18)
+
+The last FreeArc-derived code, the Dict port (`parc_dictenc.pas`), was replaced by PArc's own
+`dict` (merged in `de4a3d8`). Then, on branch `mit`:
+
+- `LICENSE` is MIT ("PArc authors"), with the list of third-party code and where its notices
+  are (LZMA SDK public domain; LZ4 BSD-2 in `src/parc_lz4enc.pas`; libsais and libbsc
+  Apache-2.0 in `src/bwt/`; OREP and OSREP MIT in `src/orep/`, `src/osrep/`).
+- `reference/freearc-0.67/` was deleted (git history up to `de4a3d8`). The only file the build
+  or the tests still used, the LZMA SDK's `Bra86.c` (public domain, for `tests/bcj_ref.c`), moved
+  with `Bra.h`/`Types.h` to `tests/ref/`.
+- README (license section and table), LIBRERIAS, ESTADO, USO and TODO no longer describe PArc
+  as GPL or point to `reference/`; source headers that cited FreeArc's format description now
+  cite FORMATO-PARC. The remaining FreeArc mentions in the sources describe observable behaviour
+  (option syntax, method names, order of files, messages) or say what a codec replaced.

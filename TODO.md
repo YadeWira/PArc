@@ -564,9 +564,8 @@ Still to consider:
 
 ## P2 — docs and repository
 
-- `reference/freearc-0.67/Compression/` stays in the repo (3,2 MB): not used to build PArc, but
-  used by test oracles and preserves FreeArc provenance. Keep unless intentionally moving to a
-  separate reference repository and updating tests to fetch it.
+- `reference/freearc-0.67/` was deleted on 2026-12-18 with the switch to MIT (git history up to
+  `de4a3d8`); `tests/ref/` keeps the LZMA SDK's public-domain BCJ for `tests/bcj.sh`.
 - `TILIN.tar` is a local 1,8 GB test file and is ignored by `.gitignore`; it must not be committed.
 - Benchmark reports live in `/mnt/IA_LAB/agentes/PArc/`:
   - `bench_silesia_0.0.1.md`

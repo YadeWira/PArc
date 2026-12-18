@@ -1,8 +1,8 @@
 # PArc
 
 PArc is a command-line archiver written in Free Pascal for **Windows 7+ (x86/x64)**,
-**Linux (x86, x64, arm64)** and **macOS (arm64)**. It uses its own archive format, **`.parc`**, designed as a modernized descendant
-of the FreeArc container: nanosecond timestamps, Windows attributes, Unix permissions,
+**Linux (x86, x64, arm64)** and **macOS (arm64)**. It uses its own archive format, **`.parc`**
+(format 2, designed from scratch; it began as a descendant of the FreeArc container): nanosecond timestamps, Windows attributes, Unix permissions,
 symlinks, Reed–Solomon recovery, volumes and authenticated encryption.
 
 > **PArc does not read or write FreeArc `.arc` files.** The `.arc` format is handled by the
@@ -20,7 +20,7 @@ Documentation: [manual](docs/USO.md) · [format](docs/formato/FORMATO-PARC.md) �
 | Latest release | [![Release][relBadge]][relLink] (pre-releases until 1.0.0; no format compatibility promised before then) |
 | CI | [![CI][ciBadge]][ciLink] [![macOS][macBadge]][macLink] Linux x64, Linux arm64 and macOS arm64: build and round trip at every level with 1 and 4 threads |
 | vs FreeArc 0.67.1 | smaller and faster at `-m1`…`-m9` on TILIN.tar with 1 thread; with 4 threads too, except a tie in `-m5` compression ([details](docs/ESTADO.md)) |
-| License | GPL-2.0 (moving to MIT: the FreeArc-derived code is being rewritten; Tornado already replaced by the own `plz`) |
+| License | MIT (since 2026-12-18; no FreeArc-derived code left) |
 
 ## Platforms
 
@@ -44,13 +44,14 @@ writes the same bytes.
 
 ## Highlights
 
-- **Own format**: `.parc` keeps names, sizes, CRCs and solid blocks from the FreeArc layout,
-  and adds 64-bit nanosecond timestamps, Windows attributes and Unix modes/links as optional
-  directory fields.
+- **Own format**: `.parc` format 2 (`docs/formato/FORMATO-PARC.md`): solid blocks described by
+  a column-coded index, 64-bit nanosecond timestamps, Windows attributes and Unix modes/links,
+  and its own recovery record (`parc-rr1`).
 - **Codecs implemented in Pascal** (hot loops in inline assembler), no third-party compression
-  libraries linked; the only C is the core of OREP 0.0.10 (`src/orep/orep_core.c`, MIT) and the
-  core of `bwt` (`src/bwt/`: libsais and libbsc's QLFC coders, Apache-2.0), compiled from source
-  without the C library and linked statically:
+  libraries linked; the C parts are the cores of OREP and OSREP (`src/orep/`, `src/osrep/`, MIT),
+  of `bwt` (`src/bwt/`: libsais and libbsc's QLFC coder, Apache-2.0) and PArc's own cores of `cm`
+  and `tta`/`mm` (`src/cm/`, `src/tta/`), compiled from source without the C library and linked
+  statically:
   `storing`, `lzma`, `ppmd`, `bwt` (block-sorting compressor; replaces FreeArc's GRZip), `dict`, `orep` (long-range matcher, MIT; replaces FreeArc's
   `rep`), `delta`, `plz`, `lzp`, `mm`,
   `tta`, `4x4`, `exe` (BCJ x86), `lz4`, `dispack070` (own x86/x64 filter), `srep` (OSREP -m6, long-range matches over the whole solid block) and `cm` (context mixing), alone or in
@@ -137,13 +138,13 @@ Tested on Linux x64 (full battery), Linux x86 and arm64 (round trips), macOS arm
 
 ## Testing
 
-The suite runs against `.parc` archives and the C reference sources kept in
-`reference/freearc-0.67/Compression/` for the codecs.
+The suite runs against `.parc` archives (`tests/ref/` keeps the LZMA SDK's public-domain BCJ
+converter as the reference of `tests/bcj.sh`).
 
 ```sh
 bash tests/cli.sh tests/cli_options.sh tests/cli_commands.sh
 bash tests/stdio.sh tests/volumes.sh
-bash tests/rs_recovery.sh tests/parc_crypt.sh tests/cm.sh
+bash tests/recovery.sh tests/container.sh tests/parc_crypt.sh tests/cm.sh
 bash tests/dispack.sh tests/srep.sh tests/bcj.sh
 bash tests/crypto_vectors.sh tests/determinism.sh
 bash tests/plz.sh tests/plz_cross.sh
@@ -164,14 +165,12 @@ ARC_EXE=/path/to/Arc.exe bash tests/bench_vs_freearc.sh some-directory
 src/                     PArc sources (Free Pascal)
 docs/                    manual and format specification
 tests/                   test suite, codec oracles and fuzzers
-reference/freearc-0.67/  only Compression/: FreeArc 0.67 codec sources used as
-                         reference and test oracle for the ported codecs
 build.sh                 builds parc
 ```
 
-The rest of the original FreeArc 0.67 tree (Haskell sources, Unarc, ArcShellExt, docs) is not
-part of PArc; it lives in the FreeArc-ex repository and in PArc's git history (commit
-`82ea8d9`).
+The original FreeArc 0.67 tree is not part of PArc: it lives in the FreeArc-ex repository and
+in PArc's git history (the whole tree up to `82ea8d9`, its `Compression/` sources up to
+`de4a3d8`).
 
 ## Related project
 
@@ -180,25 +179,20 @@ part of PArc; it lives in the FreeArc-ex repository and in PArc's git history (c
 
 ## License
 
-GNU General Public License v2.0; see [`LICENSE`](LICENSE). PArc is moving to MIT by replacing
-the code derived from GPL sources; the current inventory:
+MIT; see [`LICENSE`](LICENSE). Since 2026-12-18 PArc has no code derived from FreeArc or other
+GPL sources: every codec, filter and the container are PArc's own or third-party code under
+permissive licenses. FreeArc 0.67's command-line syntax, method strings and preset names are
+kept as observable behaviour only. Inventory:
 
-| part | origin | license state |
+| part | origin | license |
 |---|---|---|
-| container, CLI, `.parc` format, Reed–Solomon, volumes, `bcj2` filter, LZ4 decoder | own code | own (MIT-ready) |
-| encryption (XChaCha20/AES-GCM/Argon2id/BLAKE2b) | own code from the RFCs/FIPS | own (MIT-ready) |
-| `plz` (the LZ of `-m1`/`-m2`; replaced Tornado, removed 2026-11-20) | own code | own (MIT-ready) |
-| `delta` (table filter of the binary presets; replaced FreeArc's, 2026-11-21) | own code | own (MIT-ready) |
-| `lzp` (long-repeat filter of the text presets; replaced FreeArc's, 2026-11-21) | own code | own (MIT-ready) |
-| `ppmd` | LZMA SDK `Ppmd8` | public domain |
-| `lzma`, `exe` (BCJ) | LZMA SDK (+ FreeArc's `fast` additions in the encoder) | public domain (the FreeArc additions are GPL-derived) |
-| `lz4` | LZ4 1.11.1 | BSD-2 (notice kept) |
-| `bwt` (block sorting of the text and bitmap presets; replaced GRZip, 2026-11-23) | own code + libsais 2.12.2 (unchanged) + libbsc 3.4.1's QLFC coders (translated to C) | own (MIT-ready) + Apache-2.0 (notices in `src/bwt/`) |
-| `4x4` (parallel blocks with an inner method; replaced FreeArc's, 2026-11-23) | own code | own (MIT-ready) |
-| `dict` (text dictionary preprocessor; replaced FreeArc's Dict, 2026-11-27) | own code | own (MIT-ready) |
-| `rep`, `mm`, `tta` | ports of FreeArc 0.67 `Compression/` | GPL-derived, pending rewrite |
-| `srep` (OSREP -m6, replaced FreeArc's SREP 2026-11-26) | OSREP 0.0.18 by osrep, vendored in `src/osrep/` | MIT (`src/osrep/LICENSE`) |
-| `cm` | lpaq1 (Matt Mahoney) | GPL-2.0-derived, pending rewrite |
+| container (`.parc` format 2), recovery record `parc-rr1`, CLI, volumes, Reed–Solomon, `bcj2`, LZ4 decoder | own code | MIT |
+| encryption (XChaCha20/AES-GCM/Argon2id/BLAKE2b) | own code from the RFCs/FIPS | MIT |
+| `plz`, `delta`, `lzp`, `4x4`, `dict`, `mm`, `tta`, `dispack`, `cm`, preset/policy layer | own code | MIT |
+| `bwt` | own code + libsais 2.12.2 (unchanged) + libbsc 3.4.1's QLFC coder and sort transform (translated to C) | MIT + Apache-2.0 (notices in `src/bwt/`) |
+| `lzma`, `exe` (BCJ), `ppmd` | LZMA SDK (Igor Pavlov) with own match finder and parser | public domain + MIT |
+| `lz4` encoder | LZ4 (Yann Collet), translated | BSD-2 (notice in `src/parc_lz4enc.pas`) |
+| `orep` (long-range stage), `srep` (OSREP -m6) | OREP / OSREP 0.0.18 by osrep, vendored in `src/orep/`, `src/osrep/` | MIT |
 
-The FreeArc-derived codec ports come from FreeArc 0.67 sources by Bulat Ziganshin and
-contributors; `reference/` preserves the original notices.
+The FreeArc 0.67 sources that `reference/` held are in git history (commit `de4a3d8` and
+earlier).

@@ -1,7 +1,6 @@
-{ Decodificador LZMA1 "raw" (el formato base de FreeArc §7.1), reanudable y con diccionario circular.
+{ Decodificador LZMA1 "raw" (FORMATO-PARC §6), reanudable y con diccionario circular.
   - Bloques de control: memoria-a-memoria, tamaño de salida conocido, sin marca de fin obligatoria.
-  - Bloques de datos: streaming (TLzmaStage); el stream termina con marca de fin, como en
-    lzma_decompress2 de FreeArc (C_LZMA.cpp), y el diccionario circular mide dictSize.
+  - Bloques de datos: streaming (TLzmaStage); el stream termina con marca de fin, y el diccionario circular mide dictSize.
   Algoritmo según la especificación de referencia de Igor Pavlov (LzmaSpec, dominio público).
   Camino rápido (DecodeFast, como LZMA_DECODE_REAL de LzmaDec.c): mientras queden al menos
   LZMA_REQUIRED_INPUT_MAX bytes de entrada decodifica símbolos enteros sin chequear la entrada;

@@ -1,4 +1,4 @@
-# PArc status (2026-11-27)
+# PArc status (2026-12-18)
 
 PArc is an archiver written in **Free Pascal** with its own format, **`.parc`**, for Windows 7+
 (x86/x64) and Linux x64. It does not read or write `.arc` and has no GUI: support for `.arc`
@@ -8,22 +8,24 @@ and the other containers (`.zip`/`.7z`/`.rar`) lives in
 ## Layout
 
 ```
-src/                     Pascal sources (with inline assembler; C only in src/orep and src/cm)
-src/orep/                OREP 0.0.10 (MIT, vendored unchanged): orep.pas + orep_core.c, the long-range matcher
-src/cm/                  pcm_core.c: the model of PArc's own context-mixing codec `cm` (MIT, freestanding C)
+src/                     Pascal sources (with inline assembler; freestanding C cores below)
+src/orep/, src/osrep/    OREP and OSREP (MIT, vendored unchanged): long-range matchers (`orep`, `srep`)
+src/bwt/                 C core of `bwt`: libsais, libbsc's QLFC coder and ST5 (Apache-2.0), own LZP/segmenter
+src/cm/, src/tta/        C cores of PArc's own `cm` and `tta`/`mm` (MIT)
 docs/                    manual (USO.md), format (formato/FORMATO-PARC.md), codecs
-tests/                   tests, codec oracles and fuzzers
-reference/freearc-0.67/  only Compression/: C codec sources and test oracle
+tests/                   tests, codec oracles and fuzzers (tests/ref: the LZMA SDK's public-domain BCJ)
 ```
 
-The rest of the FreeArc 0.67 tree is in git history (commit `82ea8d9`) and in FreeArc-ex.
+**License: MIT since 2026-12-18** (third-party notices in `LICENSE`). No FreeArc code is left;
+the FreeArc 0.67 tree is in git history (whole tree up to `82ea8d9`, `Compression/` up to
+`de4a3d8`) and in FreeArc-ex.
 
 ## Phases
 
 | phase | status |
 |---|---|
 | FreeArc/PArc bugs | ✅ closed (the `.arc` parity fixes remain as history; see tag `entrega-arc`) |
-| Ported codecs | ✅ closed; the file planning port (`ArhiveFileList.hs`) was replaced by the own `parc_solid` 2026-11-23 and 4x4 by the own `parc_4x4` 2026-11-24, see GPL-AUDIT.md (LZMA, LZ4, PPMd, Dict, LZP, Delta, MM, TTA, BCJ; Dict replaced by an own `dict` in the round-4 branch, 2026-11-27; DisPack replaced by an own x86/x64 filter 2026-11-23; Tornado was ported too and removed after 0.0.5, replaced by the own `plz`; REP replaced by OREP, MIT, 2026-11; SREP replaced by OSREP -m6, MIT, 2026-11-26; GRZip replaced by the own `bwt`, 2026-11-23; 4x4 replaced by an own stage, 2026-11-23) |
+| Ported codecs | ✅ closed, all replaced (MIT since 2026-12-18; Dict was the last, merged 2026-12-18 in `de4a3d8`); the file planning port (`ArhiveFileList.hs`) was replaced by the own `parc_solid` 2026-11-23 and 4x4 by the own `parc_4x4` 2026-11-24, see GPL-AUDIT.md (LZMA, LZ4, PPMd, Dict, LZP, Delta, MM, TTA, BCJ; Dict replaced by an own `dict` in the round-4 branch, 2026-11-27; DisPack replaced by an own x86/x64 filter 2026-11-23; Tornado was ported too and removed after 0.0.5, replaced by the own `plz`; REP replaced by OREP, MIT, 2026-11; SREP replaced by OSREP -m6, MIT, 2026-11-26; GRZip replaced by the own `bwt`, 2026-11-23; 4x4 replaced by an own stage, 2026-11-23) |
 | `.arc` compatibility | ❌ dropped: rejected with a message pointing to FreeArc-ex |
 | GUI | ❌ dropped |
 | `.zip/.7z/.rar` containers | ➡ moved to FreeArc-ex (tag `entrega-arc`) |
@@ -2538,7 +2540,6 @@ PARC_THREADS=4 build/tests/test_jobfree
   compressing (about 2.1 times the block); the decoder the stream and the output.
 - FreeArc external compressors (precomp, ECM, JPG, PPMonstr, Durilca, CCM, etc.): out of
   scope.
-- `reference/` keeps only `Compression/`; the rest of the source is in git history.
 
 ## Possible next steps
 

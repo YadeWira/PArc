@@ -526,9 +526,9 @@ parc r backup.parc                        # repair -> fixed.backup.parc
 ## Relationship with FreeArc
 
 PArc started as a compatible rewrite of FreeArc 0.67, but it no longer reads or writes `.arc`.
-The `.parc` format keeps the block structure and methods, with its own extensions
-(`docs/formato/FORMATO-PARC.md`). The compressors are the same, ported to Pascal and verified
-against the C sources in `reference/freearc-0.67/Compression/`.
+Since format 2 the `.parc` container is PArc's own design (`docs/formato/FORMATO-PARC.md`), and
+since 2026-12-18 every codec is PArc's own or permissively licensed third-party code (PArc is MIT).
+The method names, method strings, presets and most options keep FreeArc's syntax.
 
 Support for `.arc` (and the other containers) lives in
 [FreeArc-ex](https://github.com/YadeWira/FreeArc-ex).

@@ -1,14 +1,16 @@
-# FreeArc 0.67 codecs ported to PArc
+# Where PArc's codecs come from
 
-PArc does not link third-party libraries: compressors and ciphers are ported to Pascal. This
-document records where each one comes from, what it was verified against, and what remains.
+PArc does not link third-party libraries: compressors and ciphers are its own code, ported to
+Pascal, or small third-party C cores compiled from source. This document records where each one
+comes from, what it was verified against, and what replaced the FreeArc 0.67 codecs PArc started
+with. Since 2026-12-18 no FreeArc code is left and PArc is MIT (third-party notices: `LICENSE`).
 
-> Paths such as `Compression/...` are relative to `reference/freearc-0.67/`. The repository
-> keeps only `Compression/` (reference sources and oracle for codec tests). The rest of the
-> FreeArc 0.67 tree is in git history (commit `82ea8d9`) and in the
-> [FreeArc-ex](https://github.com/YadeWira/FreeArc-ex) project.
+> Paths such as `Compression/...` refer to FreeArc 0.67's tree, which this repository held in
+> `reference/freearc-0.67/` until 2026-12-18 (git history up to `de4a3d8`; the whole tree up to
+> `82ea8d9`) and which lives on in the [FreeArc-ex](https://github.com/YadeWira/FreeArc-ex)
+> project.
 
-## Versions ported from
+## FreeArc 0.67 components and what replaced them
 
 | Component | In FreeArc 0.67 | Ported version | Notes |
 |---|---|---|---|
@@ -16,7 +18,7 @@ document records where each one comes from, what it was verified against, and wh
 | LZ4 (`Compression/LZ4`) | 2011-2012 | 1.11.1 (BSD-2) | Since 2026-11 the `lz4` stream is a standard LZ4 Frame (readable by the `lz4` tool), no longer FreeArc's framing. 1.11 adds the "position after the previous ip-1" candidate to the fast compressor (0.2-2% smaller, same speed); HC level 9 is unchanged |
 | PPMd (D. Shkarin, modified by FreeArc) | var. H/I | LZMA SDK `Ppmd8` (var.I rev.1, public domain) | Since 2026-11 `ppmd` is a new port of the LZMA SDK's PPMd8 (no FreeArc code; streams are not compatible with the old ones). Bit-identical to the SDK's C; same ratio as FreeArc's var.I with restart |
 | SREP | 3.93 beta (2013) | — | **Replaced** on 2026-11-26 by OSREP -m6 (MIT, see the `srep` row below): same method name `srep`; old `srep` blocks (FreeArc SREP streams) no longer decode |
-| Dict | 0.67 | no maintained upstream | Ported from `Compression/`; that code defines the stream |
+| Dict | 0.67 | — | **Replaced** on 2026-12-18 by PArc's own `dict` (`src/parc_dict.pas`, stream v3, see the `dict` row below); `dict` blocks of older archives no longer decode |
 | 4x4 | 0.67 | — | **Replaced** on 2026-11-23 by PArc's own `4x4` stage (`src/parc_4x4.pas`: same method name and parameters, new stream `"4X"` + version with stored/packed/mixed records, noise cells kept out of the inner method); `4x4` blocks of older archives no longer decode |
 | MM, TTA | 0.67 | — | **Replaced** on 2026-11-23 by PArc's own `mm` filter and `tta` lossless audio codec (`src/parc_mm.pas`, `src/parc_tta.pas`, `src/parc_mmdet.pas`, C core `src/tta/mmtta_core.c`; same method names and parameters, new streams with a version byte); `mm`/`tta` blocks of older archives no longer decode |
 | DisPack | 0.70 | — | **Replaced** on 2026-11-23 by PArc's own x86/x86-64 filter (`src/parc_dispack.pas`, same method names `dispack`/`dispack070`/`exe2`, new stream with a version byte); `dispack070` blocks of older archives no longer decode |

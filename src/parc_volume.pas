@@ -1,8 +1,7 @@
 { Archivos en varios volúmenes, al estilo de 7-Zip: "copia.parc.001", "copia.parc.002", ...
   Un archivo multivolumen es el MISMO archivo de siempre partido en pedazos de tamaño fijo
   (el último, más chico): TVolumeStream presenta los pedazos como un único stream continuo,
-  así que el formato, el lector y el escritor no cambian. Sirve para .parc y .arc (FreeArc no
-  lee volúmenes: un .arc partido hay que juntarlo para abrirlo con FreeArc). }
+  así que el formato, el lector y el escritor no cambian. }
 unit parc_volume;
 
 {$mode objfpc}{$H+}
