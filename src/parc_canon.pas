@@ -27,6 +27,12 @@ interface
 { Method (stages joined with '+') canonical and limited for a solid block of BlockSize bytes. }
 function LimitAndCanonize(const Method: string; BlockSize: Int64): string;
 
+{ Method with the model memory of each ppmd stage marked 'a' (ppmd:<order>:<mem>:a, also
+  inside 4x4) set for a solid block whose files of one extension hold Homog bytes on average
+  (weighted by bytes): <order> * Homog, at least 16 MB and at most <mem>; the mark is dropped.
+  Other stages and ppmd without the mark stay as written. }
+function ResolveAutoPpmd(const Method: string; Homog: Int64): string;
+
 { A canonical stage shrunk so that its encoder uses at most about MemLim bytes. cm, srep and
   the filters do not change. }
 function CanonStageMem(const Stage: string; MemLim: Int64): string;
@@ -54,6 +60,7 @@ const
   LZMA_MIN_DICT = 32 * KB;
   LZMA_MAX_32 = 2 * GB;       // lzma encoder memory in a 32-bit process
   T4X4_MAX_JOBS = 16;   // as parc_encoders (jobs in flight)
+  PPMD_AUTO_MIN = 16 * MB;   // smallest model of ResolveAutoPpmd
 
 { ------------------------------------------------------------------------------------------ }
 { Text helpers                                                                               }
@@ -382,6 +389,42 @@ begin
     if St = '' then Continue;
     if Result <> '' then Result := Result + '+';
     Result := Result + CanonStage(St, BlockSize, 0);
+  end;
+end;
+
+function ResolveAutoPpmd(const Method: string; Homog: Int64): string;
+var
+  St: string;
+  T: TStringArray;
+  j, k, Auto: Integer;
+  P: TPpmdParams;
+  M: Int64;
+  Stage: string;
+begin
+  Result := '';
+  for St in Method.Split(['+']) do
+  begin
+    Stage := St;
+    T := Trim(St).Split([':']);
+    j := 0;
+    while (j <= High(T)) and (LowerCase(Trim(T[j])) <> 'ppmd') do Inc(j);
+    Auto := -1;
+    for k := j + 1 to High(T) do
+      if LowerCase(Trim(T[k])) = 'a' then Auto := k;
+    if (j <= High(T)) and (Auto > 0) then
+    begin
+      P := ParsePpmdParams(Copy(T, j, MaxInt));
+      M := Int64(P.Order) * Homog;
+      if M < PPMD_AUTO_MIN then M := PPMD_AUTO_MIN;
+      M := (M + MB - 1) div MB * MB;
+      if M < Int64(P.Mem) then P.Mem := M;
+      Stage := '';
+      for k := 0 to j - 1 do Stage := Stage + T[k] + ':';
+      Stage := Stage + 'ppmd:' + IntToStr(P.Order) + ':' + MemText(P.Mem);
+      if P.Restore <> 0 then Stage := Stage + ':r' + IntToStr(P.Restore);
+    end;
+    if Result <> '' then Result := Result + '+';
+    Result := Result + Stage;
   end;
 end;
 
