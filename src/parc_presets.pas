@@ -200,8 +200,8 @@ const
     // --- named chains and synonyms ---------------------------------------------------------
     (Name: 'wav'; Lo: 0; Hi: 0; Group: ''; Chain: 'tta'; MtAt: 0; MtChain: ''),
     (Name: 'wavfast'; Lo: 0; Hi: 0; Group: ''; Chain: 'tta:m1'; MtAt: 0; MtChain: ''),
-    (Name: 'bmp'; Lo: 0; Hi: 0; Group: ''; Chain: 'mm+bwt:m1:l2048:a'; MtAt: 0; MtChain: ''),
-    (Name: 'bmpfast'; Lo: 0; Hi: 0; Group: ''; Chain: 'mm+bwt:m4:l:a'; MtAt: 0; MtChain: ''),
+    (Name: 'bmp'; Lo: 0; Hi: 0; Group: ''; Chain: 'mm+bwt:m1:l2048:a:e0'; MtAt: 0; MtChain: ''),
+    (Name: 'bmpfast'; Lo: 0; Hi: 0; Group: ''; Chain: 'mm+bwt:m1:l2048:a:e0'; MtAt: 0; MtChain: ''),
     (Name: 'bmpfastest'; Lo: 0; Hi: 0; Group: ''; Chain: 'mm:d1+1binary'; MtAt: 0; MtChain: ''),
     (Name: 'xplz'; Lo: 0; Hi: 0; Group: ''; Chain: '4x4:plz'; MtAt: 0; MtChain: ''),
     (Name: 'xlzma'; Lo: 0; Hi: 0; Group: ''; Chain: '4x4:lzma'; MtAt: 0; MtChain: ''),

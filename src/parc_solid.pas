@@ -536,7 +536,11 @@ begin
         if (V = vText) and StrictText and (Votes[vText] < Samples) then V := vMixed;
         // otherwise a file that starts as text and has no compressed part goes to text (the
         // detector of parc_filetype is tuned on whole-file results where the start weighs most)
-        if (FirstV = vText) and (Votes[vComp] = 0) and not StrictText then V := vText;
+        // (from -m3 on, not when more samples say binary: an 8 MB PCX image whose first 64 KB
+        // look like text went to ppmd, 10 MB of images in table at -m4/-m5: 3 s to decode; at
+        // -m3 table -1.7 % and faster; the fast bwt chain of -m2 still takes them, text +1.2 %)
+        if (FirstV = vText) and (Votes[vComp] = 0) and
+           ((Level < 3) or (Votes[vBin] <= Votes[vText])) and not StrictText then V := vText;
         Verdict := V;
       end
       else

@@ -30,7 +30,7 @@ the FreeArc 0.67 tree is in git history (whole tree up to `82ea8d9`, `Compressio
 | GUI | ❌ dropped |
 | `.zip/.7z/.rar` containers | ➡ moved to FreeArc-ex (tag `entrega-arc`) |
 | SFX (creation) | ❌ dropped: `parcsfx` is not built and `-sfx` does not exist; old SFX archives are read/extracted and updating them preserves their stub |
-| Performance vs FreeArc 0.67.1 | 2026-12-18 full comparison (6 sets × 10 levels × T1/T4): PArc smaller in 100 of 120 cells and faster to compress in all; open losses in [§ Performance](#performance-vs-freearc-0671). Earlier: ✅ on TILIN.tar (2026-10-30) PArc wins size, compression and verify time at every `-m1`…`-m9` with 1 thread, and with 4 threads except `-m5` compression (a tie); remaining small losses per set are listed in TODO.md; `-mx` is fast to decode, `-mxx` is the CM maximum (see below) |
+| Performance vs FreeArc 0.67.1 | 2026-12-18 full comparison (6 sets × 10 levels × T1/T4): PArc smaller in 101 of 120 cells, faster to compress in all and to decode in all but table `-m2` T4 (a tie); open losses in [§ Performance](#performance-vs-freearc-0671). Earlier: ✅ on TILIN.tar (2026-10-30) PArc wins size, compression and verify time at every `-m1`…`-m9` with 1 thread, and with 4 threads except `-m5` compression (a tie); remaining small losses per set are listed in TODO.md; `-mx` is fast to decode, `-mxx` is the CM maximum (see below) |
 
 ## What it does today
 
@@ -117,8 +117,29 @@ Decompression is faster except `table` `-m3`…`-mx` with 1 thread (bwt/ppmd blo
 14–16 s) and `-m2`…`-m4` with 4 threads (4.3–7.4 s vs 2.8–7.2 s), and prose `-mx` T4 (2.50 vs
 2.44 s). TILIN with 1 thread now decodes `-m6`…`-mx` in 41–50 s (FreeArc 67–75 s).
 
+Table decode (same day): PArc found images in `table` that FreeArc codes with lzma (its
+`$bmp` chain is only used by name; on real `.bmp` files FreeArc also used lzma) and coded them
+with `mm+bwt` and the adaptive QLFC coder, symmetric and slow to decode (110 MB of images:
+13.2 s; static coder `e1` 6.8 s, +1.1 %; fast coder `e0` 4.4 s, +2.3 %); and the first-sample
+rule sent an 8 MB PCX (first 64 KB text-like, 4 of 5 samples binary) and other images to ppmd at
+`-m4`/`-m5`. Changes: `bmp` and `bmpfast` = `mm+bwt:m1:l2048:a:e0`; from `-m3` the first-sample
+rule needs no more binary samples than text ones. (`tta:m1` for audio was measured, 2.2× faster
+to decode but +4.9 %: not taken, FreeArc codes `.wav` with full `tta`.) Table, PArc − FreeArc
+size and decode time:
+
+| T | level | size before | size now | decode before | decode now | FreeArc |
+|---|---|---:|---:|---:|---:|---:|
+| 1 | `-m3` | −9.20 % | −11.13 % | 17.1 s | 11.7 s | 13.8 s |
+| 1 | `-m4` | −5.60 % | −6.79 % | 26.3 s | 14.3 s | 14.8 s |
+| 1 | `-m5` | −10.12 % | −11.63 % | 24.6 s | 12.2 s | 15.5 s |
+| 1 | `-m6`…`-mx` | −6.5…−7.2 % | −5.7…−6.5 % | 21.6–22.3 s | 11.9–13.1 s | 15.0–16.5 s |
+| 4 | `-m2` | −18.12 % | −18.44 % | 4.3 s | 2.9 s | 2.8 s (best of 5: 2.86 vs 2.81, a tie) |
+| 4 | `-m3`/`-m4` | −13.1/−7.0 % | −12.2/−7.0 % | 7.4/7.3 s | 4.3/4.6 s | 6.9/7.2 s |
+
+document `-m5` T1 also turned from +0.10 % to −0.48 %.
+
 Still open: the size cells above that remain positive (text `-m4`/`-m5`, prose `-m6`+, exe
-`-m3`…`-m5`, TILIN T1 `-m3`/`-m4`, document `-m5` T1) and `table` decode time.
+`-m3`…`-m5`, TILIN T1 `-m3`/`-m4`); table `-m2` T4 decode is a tie.
 
 Measured with `tests/bench_vs_freearc.sh` on four corpora (5–43 MB): text, binaries, mixed
 and 3,000 small files. Both use 4 threads (`PARC_THREADS=4`, `-mt4`); time is the best of two
