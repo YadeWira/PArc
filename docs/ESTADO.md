@@ -206,8 +206,32 @@ run each):
 Decoding stays faster in every cell above (one stream decodes in one thread: exe `-m4` T4 2.6 s
 vs 3.6 s, text `-m4` T4 1.3 vs 3.1 s).
 
-Still open: the size cells above that remain positive (text `-m4`/`-m5`, prose `-m6`+, exe
-`-m3`…`-m5`, TILIN T1 `-m3`/`-m4`); table `-m2` T4 decode is a tie.
+Base64 in text (same day): prose `-m6`…`-mx` was +0.19 % because files that are text by name
+and by the detector but carry encoded binary (a JPEG as a `data:` URI in `example.htm`/`.html`,
+Post-it ink in `TIMREL*.txt`, PEM keys, vCard photos, license blobs) went to ppmd, where in a solid
+block they cost more than lzma takes for them (moving `example.htm`+`.html` alone out of the prose
+text block: −16 KB; with the Post-it notes −31 KB). FreeArc put RTF with pictures in its lzma
+block, but with PArc's codecs that split is worse (+7 KB; hex dumps suit ppmd). The detector now
+measures the bytes in runs of 40+ base64 characters that mix lower and upper case, digits and a
+letter beyond `f` (not words, numbers or hex); a chunk that would be `$text` with at least
+32/1024 of them answers `base64`, and when the text chain is ppmd (`-m4`/`-m5` with 1 thread,
+`-m5` with 4, `-m6`…`-mx`) those files get their own block with the default chain. Its own block
+and not the binary one: the big binary block of `text` swings by ±0.6 % when a few hundred KB are
+added to it (LZMA's parse falls into one of two modes on that data; xz does the same), which
+made the same move +0.25 % there. Not with bwt (`-m2`, `-m3`, `-m4` T4): +0.1…+0.9 %. Sizes,
+PArc − FreeArc (other sets and TILIN unchanged; all times still faster than FreeArc):
+
+| set | levels | T | before | now |
+|---|---|---|---:|---:|
+| prose | `-m6`…`-mx` | 1, 4 | +0.19 % | −0.87 % |
+| prose | `-m5` | 1 / 4 | −0.29/−0.20 % | −1.06/−1.10 % |
+| prose | `-m4` | 1 | −0.40 % | −0.97 % |
+| text | `-m6`…`-mx` | 1, 4 | −0.09…−0.11 % | −0.41…−0.43 % |
+| text | `-m5` | 1 / 4 | +0.25/+0.44 % | −0.06/+0.12 % |
+| text | `-m4` | 1 | +0.95 % | +0.62 % |
+
+Still open after integrating `vsfa-exe`, `vsfa-prose` and `vsfa-decode`: see
+`/mnt/IA_LAB/agentes/PArc/vsfa/agents/integrate/final.md`.
 
 Measured with `tests/bench_vs_freearc.sh` on four corpora (5–43 MB): text, binaries, mixed
 and 3,000 small files. Both use 4 threads (`PARC_THREADS=4`, `-mt4`); time is the best of two

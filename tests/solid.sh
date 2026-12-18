@@ -47,6 +47,7 @@ PY
 EXT() { awk '$3 ~ /^[0-9]+$/ && $4 != "<DIR>" {print $NF}'; }
 # data blocks: "<files> <method>" per block (the first one, of directories, left out)
 blocks() { P lb "$1" | awk '/^Data blocks/ {d = 1} d && $1 == "data" {m = $NF; o = $3} d && /file\(s\)/ {if (!(o == "orig=0" && m == "storing")) print $1, m}'; }
+xcmp2() { rm -rf "x_$1" && mkdir "x_$1" && P x "$1" -dp"x_$1" >/dev/null 2>&1 && diff -r b64 "x_$1/b64" >/dev/null; }
 xcmp() { rm -rf "x_$1" && mkdir "x_$1" && P x "$1" -dp"x_$1" >/dev/null 2>&1 && diff -r src "x_$1/src" >/dev/null; }
 
 # round trips
@@ -72,6 +73,24 @@ ck "random data -> \$compressed"  'meth rtm3.parc src/bin/noise.zzz | grep -q "p
 ck "random .txt -> not bwt"     '! meth rtm3.parc src/bin/fake.txt | grep -q "bwt"'
 ck "wav -> tta, one per block"  'meth rtm3.parc src/snd/tone.wav | grep -q "^tta" && [ -z "$(blocks rtm3.parc | awk "\$2 ~ /^tta/ && \$1 != 1")" ]'
 ck "random .wav -> not tta"     '! meth rtm3.parc src/bin/fake.wav | grep -q "tta"'
+
+# text with base64 in it (a data: URI picture): its own block with the binary chain when the
+# text chain is ppmd (-m6), with the text at -m3 (bwt)
+python3 - <<'PY'
+import os, random, base64
+r = random.Random(11)
+os.makedirs('b64', exist_ok=True)
+words = [''.join(r.choice('abcdefghijklmnopqrstuvwxyz') for _ in range(r.randint(2, 9))) for _ in range(300)]
+def text(n):
+    return ''.join(' '.join(r.choice(words) for _ in range(12)) + '\n' for _ in range(n // 60))
+pic = base64.b64encode(bytes(r.getrandbits(8) for _ in range(9000))).decode()
+open('b64/page.html', 'w').write('<html><body><p>' + text(40000) + '</p><img src="data:image/jpeg;base64,' + pic + '"></body></html>\n')
+open('b64/notes.txt', 'w').write(text(90000))
+PY
+P a b64m6.parc b64 -m6 >/dev/null 2>&1; P a b64m3.parc b64 -m3 >/dev/null 2>&1
+ck "base64 in text, -m6 -> own lzma block" 'meth b64m6.parc b64/page.html | grep -q "lzma" && meth b64m6.parc b64/notes.txt | grep -q "ppmd" &&
+  [ "$(blocks b64m6.parc | wc -l)" = 2 ] && xcmp2 b64m6.parc'
+ck "base64 in text, -m3 -> bwt" 'meth b64m3.parc b64/page.html | grep -q "^dict.*bwt\|^bwt"'
 
 # order: twins next to each other, grouped by extension
 ck "twins together"             'P l rtm1.parc | grep -A1 "src/a/same.dat" | tail -1 | grep -q "src/z/same.dat"'
