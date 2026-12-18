@@ -23,8 +23,9 @@
 
   The encoder cuts the input where its statistics change (see "adaptive blocks" below; GRZip
   did it only with `a`): the stream is the same, just with shorter blocks. With `a` the blocks
-  are also at most half the block size (3/4 at m1), and at most 1/4 where the data were found
-  to be mixed: less memory and faster sorting (GRZip's adaptive blocks were small too).
+  are also at most half the block size (3/4 at m1): less memory and faster sorting (GRZip's
+  adaptive blocks were small too). The pieces of a cut block are not cut further (quarter
+  pieces cost 15-19 % on prose collections and never paid: 2026-12-17).
   Blocks are compressed and decompressed in parallel (a pool of jobs, written and delivered in
   order) within the PARC_THREADS budget (parc_parallel).
 
@@ -96,7 +97,6 @@ type
     FHeaderDone: Boolean;
     FSeg: TObject;               // segmentation model, created on first use
     FBufSize: SizeInt;           // input gathered before cutting it into blocks
-    FMixedCap: SizeInt;          // with a: largest piece of a buffer that was cut
     FInFlight, FMemCap: Int64;   // input held by the queued jobs, and its cap
     FQueueMin, FQueueMax: Integer;
     procedure SubmitJob(const Data: TBytes; Off, Len: SizeInt);
@@ -729,16 +729,11 @@ var
 begin
   FPar := ParseBwtParams(Params);
   inherited Create(ATarget);
-  // GRZip's adaptive block (a): blocks of at most half the block size at m2..m4 and 3/4 at m1,
-  // and pieces of at most 1/4 where the data were found to be mixed; this keeps the memory of
-  // the threads and the time of the sort down
+  // GRZip's adaptive block (a): blocks of at most half the block size at m2..m4 and 3/4 at m1;
+  // this keeps the memory of the threads and the time of the sort down
   FBufSize := FPar.BlockSize;
-  FMixedCap := FPar.BlockSize;
   if FPar.Adaptive and (FBufSize >= 4 * SEG_MIN) then
-  begin
     if FPar.Level >= 2 then FBufSize := FBufSize div 2 else FBufSize := FBufSize div 4 * 3;
-    FMixedCap := FPar.BlockSize div 4;
-  end;
   Threads := PoolWorkers(BWT_MAXTHREADS);
   if Threads > 0 then SetLength(FQueue, Threads + 1) else SetLength(FQueue, 1);
   FPool := TJobPool.Create(Threads, Length(FQueue));
@@ -834,8 +829,8 @@ end;
 procedure TBwtEncStage.FlushBlock(Final: Boolean);
 var
   Cuts: array[0..SEG_MAX - 1] of SizeInt;
-  NCuts, k, Pieces, j, Parts: Integer;
-  Prev, Last, e, b0: SizeInt;
+  NCuts, k, Pieces: Integer;
+  Prev, Last: SizeInt;
   NB: TBytes;
 begin
   if FLen = 0 then Exit;
@@ -862,15 +857,7 @@ begin
   if Final then Last := NCuts;
   for k := 0 to Last - 1 do
   begin
-    // with a, the pieces of mixed data are also kept small (GRZip's adaptive blocks were)
-    Parts := 1;
-    if FPar.Adaptive then Parts := (Cuts[k] - Prev + FMixedCap - 1) div FMixedCap;
-    for j := 0 to Parts - 1 do
-    begin
-      b0 := Prev + (Cuts[k] - Prev) * j div Parts;
-      e := Prev + (Cuts[k] - Prev) * (j + 1) div Parts - b0;
-      SubmitJob(FCur, b0, e);
-    end;
+    SubmitJob(FCur, Prev, Cuts[k] - Prev);
     Prev := Cuts[k];
   end;
   if Final then
