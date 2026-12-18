@@ -138,6 +138,74 @@ size and decode time:
 
 document `-m5` T1 also turned from +0.10 % to −0.48 %.
 
+### exe and TILIN `-m3`…`-m5` (2026-12-18, branch `vsfa-exe`)
+
+The last exe/TILIN losses (exe `-m3`/`-m4`/`-m5` T4 +0.50/+0.71/+0.71 %, exe `-m3`/`-m4` T1
++0.07/+0.18 %, TILIN `-m3`/`-m4` T1 +0.20/+0.09 %) had two causes:
+- **4x4 cuts.** With 2+ threads `exNbinary` cut the 87 MB exe block into 16/24 MB pieces; each
+  cut loses the window. FreeArc's 4x4 uses its dictionary as block, i.e. one piece when the data
+  fits (`4x4:lzma:72mb:fast:32:mc4` on 74.6 MB). Now (`parc_encoders.OneJobMethod`): with 2+
+  threads a solid block that fits the lzma window of the one-thread chain (96 MB) is one lzma
+  stream instead of 4x4. `-m4`/`-m5` use the one-thread chain itself (same stream as `-mt1`; the
+  multi-threaded match finder gives the threads: ht4 2, bt4 3); `-m3` uses the new row
+  `jNbinary [3]` = `lzma:96m:normal:16:mc4:lc4:pb1:h256m` (the one-thread `-m3` chain is
+  `:fast`, which on text-like binary blocks was 6 % larger). Bigger blocks (TILIN, table's 102 MB)
+  keep 4x4. Two equal pieces instead of one stream were measured: exe `-m4` +1.0 %.
+- **ht4 rows.** The ht4 finder's rows default to 3/4 of the dictionary (72 MB for 96 MB), too few
+  for 96 MB windows: `h256m` (more candidates kept) is −0.5 % on exe at `-m3` and `-m4` at the
+  same speed. `h` now scales with the dictionary when it is cut to the block or to the memory
+  limit (`parc_canon.ScaleLzmaRows`: a 1 MB block of `lzma:96m:h256m` gets `h2816kb`).
+
+Presets: `Nbinary [3]` `lzma:96m:fast:32:mc6:lc4:pb1:h256m` (was without `pb1:h256m`),
+`Nbinary [4]` `lzma:96m:normal:20:mc8:lc5:pb1:h256m` (was `normal:16:mc8:lc4`; `fb20` and `lc5`
+are what the text set needs), `exNbinary [3]` `4x4:lzma:24mb:normal:20:mc5:lc5:pb1:h64m` (was
+`16mb:normal:16:mc4:lc4`, now only for blocks over 96 MB), new `jNbinary [3]`.
+
+The one-stream blocks made the ht4 multi-threaded finder the bottleneck: its LZ thread did the
+hash2/hash3 mixing of every position (12 % of the samples of exe `-m4` T4) while the BT thread
+had less work. Now in ht4 the BT thread does the mixing (`MtBtGetMatches`; the hash2/hash3 tables
+belong to it and it normalizes them with the rows) and the LZ thread only copies each position's
+list (`MtHtGetMatches`/`MtHtSkip`). Same bytes as one thread (tests/lzma_enc.sh multi-thread ==
+one thread, with normalization; archives of exe/text/prose with `-mt1` and `-mt4` identical);
+lzma alone on exe, 4 threads: 11.86 -> 10.25 s. bt4 is unchanged.
+
+Size, PArc − FreeArc (main `40e9df5` -> this branch; every cell the change touches):
+
+| set | level | T | main | now |
+|---|---|---|---:|---:|
+| exe | `-m3`/`-m4`/`-m5` | 4 | +0.50/+0.71/+0.71 % | −1.80/−1.11/−0.92 % |
+| exe | `-m3`/`-m4` | 1 | +0.07/+0.18 % | −0.51/−0.59 % |
+| TILIN | `-m3`/`-m4` | 1 | +0.20/+0.09 % | −0.85/−1.34 % |
+| TILIN | `-m3` | 4 | −2.07 % (final3) | −2.37 % |
+| text | `-m3`/`-m4` | 1 | −3.18/+0.95 % | −3.23/−0.06 % |
+| text | `-m3`/`-m4`/`-m5` | 4 | −9.83/−1.99/+0.44 % | −9.92/−2.19/+0.21 % |
+| document | `-m3`/`-m4` | 1 | −3.17/−2.67 % | −3.19/−2.82 % |
+| document | `-m3`/`-m4`/`-m5` | 4 | −6.39/−5.32/−0.59 % | −6.50/−5.43/−0.49 % |
+| prose | `-m3`/`-m4` | 1 | −5.11/−0.40 % | −5.11/−0.44 % |
+| prose | `-m3`/`-m4`/`-m5` | 4 | −4.69/−2.28/−0.20 % | −4.70/−2.30/−0.22 % |
+| table | `-m3`/`-m4` | 1 | −11.13/−6.79 % | −11.92/−7.82 % |
+| table | `-m3`/`-m4`/`-m5` | 4 | −12.19/−6.96/−8.55 % | −13.56/−6.96/−8.55 % |
+
+`-m1`/`-m2`, `-m5` T1 and `-m6`…`-mx` are byte-identical (checked on exe/text/document `-m1`,
+`-m2`, `-m6` T4). The only cell that got larger is document `-m5` T4 (33,461,415 -> 33,495,481,
+still −0.49 %); text `-m5` T4 is still a loss (+0.21 %, grouping: see TODO.md).
+
+Compression time, best of 3, PArc / FreeArc, both pinned to the same 4 cores and interleaved
+(the machine was shared: absolute times vary ±20 % between runs, the pairs do not; TILIN T1 one
+run each):
+
+| set | T4 `-m3` | T4 `-m4` | T4 `-m5` | T1 `-m3` | T1 `-m4` |
+|---|---|---|---|---|---|
+| exe | 9.46 / 11.59 | 10.41 / 14.16 | 16.43 / 20.67 | 9.90 / 13.09 | 16.05 / 19.28 |
+| text | 5.14 / 6.35 | 9.37 / 12.98 | 10.52 / 21.69 | 9.11 / 10.40 | 15.48 / 20.20 |
+| document | 4.91 / 5.93 | 5.85 / 8.16 | 11.81 / 14.74 | 4.77 / 8.16 | 9.45 / 12.00 |
+| prose | 0.48 / 1.56 | 1.00 / 2.31 | 2.66 / 3.51 | 1.78 / 2.15 | 2.62 / 3.12 |
+| table | 11.95 / 22.92 | 14.78 / 37.20 | 17.30 / 43.17 | 29.48 / 48.44 | 43.84 / 82.96 |
+| TILIN | 54.3 / 96.1 | (4x4, unchanged) | (unchanged) | 156.4 / 319.5 | 305.6 / 419.6 |
+
+Decoding stays faster in every cell above (one stream decodes in one thread: exe `-m4` T4 2.6 s
+vs 3.6 s, text `-m4` T4 1.3 vs 3.1 s).
+
 Still open: the size cells above that remain positive (text `-m4`/`-m5`, prose `-m6`+, exe
 `-m3`…`-m5`, TILIN T1 `-m3`/`-m4`); table `-m2` T4 decode is a tie.
 

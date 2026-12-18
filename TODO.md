@@ -464,6 +464,10 @@ Why the remaining cells lose:
   96 MB dictionary; PArc's 16–24 MB 4x4 blocks run in parallel (2–3x faster) but lose that much
   ratio on executables. Bigger blocks lose the time on TILIN/slice. Letting a 4x4 job use the
   threaded match finder when tokens are free would fix it (scheduler work).
+  **Fixed 2026-12-18 (branch `vsfa-exe`)**: a solid block that fits the 96 MB window is one lzma
+  stream with the threaded match finder instead of 4x4 (`parc_encoders.OneJobMethod`, row
+  `jNbinary [3]`); exe `-m3`/`-m4`/`-m5` T4 now −1.80/−1.11/−0.92 % vs FreeArc (docs/ESTADO.md,
+  "exe and TILIN").
 - `image` `-m2` 1 thread (+0.21 %): `delta` before `tor:6` hurts these images; it wins on exe,
   slice and TILIN.
 - `document` `-m1` 4 threads (+0.07 %): same method as FreeArc (`rep+4x4:tor:3`); PArc's split

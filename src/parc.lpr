@@ -1148,6 +1148,21 @@ begin
   end;
 end;
 
+{ Each group's one-job chain (parc_presets.DecodeOneJobMethod: the one-thread chain, or its "j"
+  row), registered as its one-job variant (parc_encoders.RegisterOneJobVariant): a solid block
+  that fits its lzma window is compressed as one stream instead of 4x4 pieces. }
+procedure RegisterOneJobVariants(const GM: TGroupMethods; const MO: TModifyOptions);
+var
+  GM1: TGroupMethods;
+  i: Integer;
+begin
+  if BudgetThreads < 2 then Exit;
+  GM1 := DecodeOneJobMethod(MO.Method);
+  ApplyMcOps(GM1, MO.McOps);
+  for i := 0 to High(GM) do
+    RegisterOneJobVariant(GM[i].Method, MethodForGroup(GM1, GM[i].Group));
+end;
+
 { Solid blocks for entries (parc_solid: order, kind by name and content, cuts). Hints[i] <> ''
   is the method of the block an old file comes from: if a method of the list has the same
   stages, the file keeps that kind. }
@@ -1161,6 +1176,7 @@ begin
   if Length(Idx) = 0 then Exit;
   GM := DecodeMethod(MO.Method, BudgetThreads);   // las alternativas "(a|b)" según los hilos efectivos, como -mtN
   ApplyMcOps(GM, MO.McOps);
+  RegisterOneJobVariants(GM, MO);
   SetLength(Files, Length(Idx));
   for i := 0 to High(Idx) do
   begin
@@ -1268,6 +1284,7 @@ begin
   end;
   GM := DecodeMethod(MO.Method, BudgetThreads);
   ApplyMcOps(GM, MO.McOps);
+  RegisterOneJobVariants(GM, MO);
   ByName.Init;
   for k := 0 to High(NewIdx) do ByName.Put(NameKey(Entries[NewIdx[k]].StoredName), k);
   SetLength(Used, Length(NewIdx));
@@ -1930,6 +1947,8 @@ begin
   OutLn('; PArc ' + PARC_VERSION + ' built-in configuration');
   OutLn('; Preset rows: name [levels] [$group] = chain; N is the level digit; "with K+ threads"');
   OutLn('; is the variant used with at least K threads (see -mt / PARC_THREADS)');
+  OutLn('; with 2+ threads a solid block that fits the lzma window of the one-thread chain is one');
+  OutLn('; stream instead of 4x4 pieces: the one-thread chain, or the "jName" row when there is one');
   OutLn('[Compression methods]');
   L := PresetTableLines;
   for i := 0 to High(L) do OutLn(L[i]);

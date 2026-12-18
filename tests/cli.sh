@@ -128,7 +128,8 @@ head -c 300000 "$PARC" > bin.dat
 PARC_THREADS=1 "$PARC" a p51.parc bin.dat -m5 --no-progress >/dev/null 2>&1
 PARC_THREADS=4 "$PARC" a p44.parc bin.dat -m4 --no-progress >/dev/null 2>&1
 ck "-m5 un hilo: bt4 pb1 lc4"        '"$PARC" lb p51.parc | grep -q "lzma:[^ ]*bt4[^ ]*pb1:lc4"'
-ck "-m4 4 hilos: 4x4 pb1 lc5"        '"$PARC" lb p44.parc | grep -q "4x4:[^ ]*lzma:[^ ]*mc6:pb1:lc5"'
+# (un bloque que entra en la ventana de 96 MB: un stream, no 4x4; ver parc_encoders.OneJobMethod)
+ck "-m4 4 hilos: un stream pb1 lc5"  '"$PARC" lb p44.parc | grep -q "+lzma:[^ ]*normal:20:mc8:pb1:lc5" && ! "$PARC" lb p44.parc | grep -q 4x4'
 
 echo "== CLI: $fail failures"
 [ $fail -eq 0 ]

@@ -50,6 +50,11 @@ type
 { -m text -> chains per group, default first (when there is one). Cpus picks the multi-threaded
   variants. Never raises: what cannot be resolved stays as text for the encoder to reject. }
 function DecodeMethod(const Str: string; Cpus: Integer): TGroupMethods;
+{ The one-job chains (with 2+ threads, for a solid block that fits the lzma window of the
+  one-thread chain; see parc_encoders.RegisterOneJobVariant): DecodeMethod with one thread,
+  where a row with a multi-threaded variant takes the chain of its "j" row ('jNbinary' for
+  'Nbinary') when there is one for that level. Only from the main thread. }
+function DecodeOneJobMethod(const Str: string): TGroupMethods;
 
 { The chain for Group, or the default one. }
 function MethodForGroup(const GM: TGroupMethods; const Group: string): string;
@@ -81,25 +86,29 @@ type
     MtAt: Byte;          // 0 = no multi-threaded variant
     MtChain: string;
   end;
+  PPresetRow = ^TPresetRow;
 
 const
   { Method choices are PArc's tuning (see docs/ESTADO.md, "Presets"). }
-  PRESETS: array[0..116] of TPresetRow = (
+  PRESETS: array[0..117] of TPresetRow = (
     // --- building blocks: one chain per level ---------------------------------------------
     // fast-decompressing LZ back ends
     (Name: 'Nbinary'; Lo: 1; Hi: 1; Group: ''; Chain: 'plz:2'; MtAt: 2; MtChain: 'exNbinary'),
     (Name: 'Nbinary'; Lo: 2; Hi: 2; Group: ''; Chain: 'plz:4'; MtAt: 2; MtChain: 'exNbinary'),
-    (Name: 'Nbinary'; Lo: 3; Hi: 3; Group: ''; Chain: 'lzma:96m:fast:32:mc6:lc4'; MtAt: 2; MtChain: 'exNbinary'),
-    (Name: 'Nbinary'; Lo: 4; Hi: 4; Group: ''; Chain: 'lzma:96m:normal:16:mc8:lc4'; MtAt: 3; MtChain: 'exNbinary'),
+    (Name: 'Nbinary'; Lo: 3; Hi: 3; Group: ''; Chain: 'lzma:96m:fast:32:mc6:lc4:pb1:h256m'; MtAt: 2; MtChain: 'exNbinary'),
+    (Name: 'Nbinary'; Lo: 4; Hi: 4; Group: ''; Chain: 'lzma:96m:normal:20:mc8:lc5:pb1:h256m'; MtAt: 3; MtChain: 'exNbinary'),
     (Name: 'Nbinary'; Lo: 5; Hi: 5; Group: ''; Chain: 'lzma:96m:normal:32:bt4:mc8:lc4:pb1'; MtAt: 3; MtChain: 'exNbinary'),
     (Name: 'Nbinary'; Lo: 6; Hi: 6; Group: ''; Chain: 'lzma:32m:max'; MtAt: 0; MtChain: ''),
     (Name: 'Nbinary'; Lo: 7; Hi: 7; Group: ''; Chain: 'lzma:64m:max'; MtAt: 0; MtChain: ''),
     (Name: 'Nbinary'; Lo: 8; Hi: 8; Group: ''; Chain: 'lzma:128m:max'; MtAt: 0; MtChain: ''),
     (Name: 'Nbinary'; Lo: 9; Hi: 9; Group: ''; Chain: 'lzma:254m:max'; MtAt: 0; MtChain: ''),
+    // one stream with several threads, for a solid block that fits the 96 MB window (instead
+    // of 4x4; DecodeOneJobMethod): the normal parser, with the multi-threaded match finder
+    (Name: 'jNbinary'; Lo: 3; Hi: 3; Group: ''; Chain: 'lzma:96m:normal:16:mc4:lc4:pb1:h256m'; MtAt: 0; MtChain: ''),
     // the same in independent blocks (4x4), for several threads
     (Name: 'exNbinary'; Lo: 1; Hi: 1; Group: ''; Chain: '4x4:plz:1'; MtAt: 0; MtChain: ''),
     (Name: 'exNbinary'; Lo: 2; Hi: 2; Group: ''; Chain: '4x4:plz:3'; MtAt: 0; MtChain: ''),
-    (Name: 'exNbinary'; Lo: 3; Hi: 3; Group: ''; Chain: '4x4:lzma:16mb:normal:16:mc4:lc4'; MtAt: 0; MtChain: ''),
+    (Name: 'exNbinary'; Lo: 3; Hi: 3; Group: ''; Chain: '4x4:lzma:24mb:normal:20:mc5:lc5:pb1:h64m'; MtAt: 0; MtChain: ''),
     (Name: 'exNbinary'; Lo: 4; Hi: 4; Group: ''; Chain: '4x4:lzma:24mb:normal:20:mc6:lc5:pb1'; MtAt: 0; MtChain: ''),
     (Name: 'exNbinary'; Lo: 5; Hi: 5; Group: ''; Chain: '4x4:lzma:24mb:normal:32:bt4:mc8:lc4'; MtAt: 0; MtChain: ''),
     (Name: 'exNbinary'; Lo: 6; Hi: 6; Group: ''; Chain: '4x4:i0:lzma:8mb:max'; MtAt: 0; MtChain: ''),
@@ -417,13 +426,28 @@ begin
   Result := DefaultOf(ResolveChain(Chain, Cpus, Depth));
 end;
 
+var
+  OneJobMode: Boolean = False;   // DecodeOneJobMethod
+
+{ The chain of the "j" row of Row's family for Level (the one-job chain), else Row's chain. }
+function OneJobChain(Row: PPresetRow; Level: Integer): string;
+var
+  First, Last, Lv, r: Integer;
+begin
+  Result := Row^.Chain;
+  if not FindName('j' + StringReplace(Row^.Name, 'N', Chr(Ord('0') + Level), []), First, Last, Lv) then Exit;
+  for r := First to Last do
+    if (PRESETS[r].Group = Row^.Group) and (Lv >= PRESETS[r].Lo) and (Lv <= PRESETS[r].Hi) then
+      Exit(PRESETS[r].Chain);
+end;
+
 { One stage: "name[:params]". }
 function ResolveStage(const Stage: string; Cpus, Depth: Integer): TGroupMethods;
 var
   Name, Params, Chain: string;
   p, First, Last, Level, r: Integer;
   HasDefault: Boolean;
-  Row: ^TPresetRow;
+  Row: PPresetRow;
 begin
   if Depth > MAX_DEPTH then Exit(Single(Stage));
   p := Pos(':', Stage);
@@ -452,7 +476,9 @@ begin
   begin
     Row := @PRESETS[r];
     if (Level < Row^.Lo) or (Level > Row^.Hi) then Continue;
-    if (Row^.MtAt > 0) and (Cpus >= Row^.MtAt) then Chain := Row^.MtChain else Chain := Row^.Chain;
+    if (Row^.MtAt > 0) and (Cpus >= Row^.MtAt) then Chain := Row^.MtChain
+    else if OneJobMode and (Row^.MtAt > 0) and (Level > 0) then Chain := OneJobChain(Row, Level)
+    else Chain := Row^.Chain;
     if Level > 0 then Chain := StringReplace(Chain, 'N', Chr(Ord('0') + Level), [rfReplaceAll]);
     if Row^.Group = '' then
     begin
@@ -521,6 +547,16 @@ begin
     p := Pos('=', Parts[i]);
     if (Parts[i] = '') or (Parts[i][1] <> '$') or (p = 0) then Continue;
     SetGroup(Result, Copy(Parts[i], 1, p - 1), ChainDefault(Copy(Parts[i], p + 1, MaxInt), Cpus, 0));
+  end;
+end;
+
+function DecodeOneJobMethod(const Str: string): TGroupMethods;
+begin
+  OneJobMode := True;
+  try
+    Result := DecodeMethod(Str, 1);
+  finally
+    OneJobMode := False;
   end;
 end;
 

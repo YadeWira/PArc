@@ -28,7 +28,7 @@ ck() { if eval "$2"; then pass=$((pass+1)); else fail=$((fail+1)); echo "  FAIL 
 
 echo '-- presets'
 "$T" decode "$ROOT/tests/policy_methods.txt" 1 2 3 4 8 > dec.txt
-ck "decode checksum (same as the replaced code)" '[ "$(md5sum < dec.txt | cut -c1-32)" = e801708d4e63721606932d7f54803191 ]'
+ck "decode checksum (same as the replaced code)" '[ "$(md5sum < dec.txt | cut -c1-32)" = 29bffa9ac71138d2a1242fbbd359fefa ]'
 printf '%s\n' 0 1 2 3 4 5 9 x xx 5x ex5 5d 5t 3/\$obj=2b 'lzma/$text=ppmd' 'xlzma:64m' 'eplz:3' '(|x)lzma' 'lzma||ppmd' '5/$text=' > sub.txt
 "$T" decode sub.txt 1 4 > sub.out
 cat > sub.exp <<'EOF'
@@ -38,9 +38,9 @@ cat > sub.exp <<'EOF'
 [1] c4 => {=orep:96m:l256:c2:r512+4x4:plz:1}
 [2] c1 => {=orep:96m:l256:r512+exe+delta+plz:4} {$obj=orep:96m:l256:r512+delta+plz:4} {$text=bwt:m4:8m:32:h18:a:e1} {$wav=tta:m1} {$bmp=mm:d1+plz:2} {$compressed=orep:96m:l256:r512+plz:2}
 [2] c4 => {=orep:96m:l256:r512+exe+4x4:plz:3} {$obj=orep:96m:l256:r512+4x4:plz:3} {$text=bwt:m4:h20:a:e1} {$wav=tta:m1} {$bmp=mm+bwt:m1:l2048:a:e0} {$compressed=orep:96m:l256:r512+4x4:plz:1}
-[3] c1 => {=orep:96m:l512+exe+delta+lzma:96m:fast:32:mc6:lc4} {$obj=orep:96m:l512+delta+lzma:96m:fast:32:mc6:lc4} {$text=dict:p:64m:85%+bwt:m1:8m:32:h20:a} {$bmp=mm+bwt:m1:l2048:a:e0} {$compressed=orep:96m:l512+plz:2} {$wav=tta}
-[3] c4 => {=orep:96m:l512+exe+delta+4x4:lzma:16mb:normal:16:mc4:lc4} {$obj=orep:96m:l512+delta+4x4:lzma:16mb:normal:16:mc4:lc4} {$text=bwt:m2:h20:a} {$bmp=mm+bwt:m1:l2048:a:e0} {$compressed=orep:96m:l512+4x4:plz:1} {$wav=tta}
-[4] c1 => {=orep:96m:l512+exe+delta+lzma:96m:normal:16:mc8:lc4} {$obj=orep:96m:l512+delta+lzma:96m:normal:16:mc8:lc4} {$text=dict:p:64m:80%+lzp:64m:65:d1m:s16:h20:90%+ppmd:8:192m} {$compressed=orep:96m:l512+plz:3} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
+[3] c1 => {=orep:96m:l512+exe+delta+lzma:96m:fast:32:mc6:lc4:pb1:h256m} {$obj=orep:96m:l512+delta+lzma:96m:fast:32:mc6:lc4:pb1:h256m} {$text=dict:p:64m:85%+bwt:m1:8m:32:h20:a} {$bmp=mm+bwt:m1:l2048:a:e0} {$compressed=orep:96m:l512+plz:2} {$wav=tta}
+[3] c4 => {=orep:96m:l512+exe+delta+4x4:lzma:24mb:normal:20:mc5:lc5:pb1:h64m} {$obj=orep:96m:l512+delta+4x4:lzma:24mb:normal:20:mc5:lc5:pb1:h64m} {$text=bwt:m2:h20:a} {$bmp=mm+bwt:m1:l2048:a:e0} {$compressed=orep:96m:l512+4x4:plz:1} {$wav=tta}
+[4] c1 => {=orep:96m:l512+exe+delta+lzma:96m:normal:20:mc8:lc5:pb1:h256m} {$obj=orep:96m:l512+delta+lzma:96m:normal:20:mc8:lc5:pb1:h256m} {$text=dict:p:64m:80%+lzp:64m:65:d1m:s16:h20:90%+ppmd:8:192m} {$compressed=orep:96m:l512+plz:3} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
 [4] c4 => {=orep:96m:l512+exe+delta+4x4:lzma:24mb:normal:20:mc6:lc5:pb1} {$obj=orep:96m:l512+delta+4x4:lzma:24mb:normal:20:mc6:lc5:pb1} {$text=bwt:m1:h20:a} {$compressed=orep:96m:l512+4x4:plz:3} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
 [5] c1 => {=orep:96m:l512+exe+delta+lzma:96m:normal:32:bt4:mc8:lc4:pb1} {$obj=orep:96m:l512+delta+lzma:96m:normal:32:bt4:mc8:lc4:pb1} {$text=dict:p:64m:80%+lzp:80m:105:d1m:s32:h22:92%+ppmd:13:192m} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
 [5] c4 => {=orep:96m:l512+exe+delta+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$obj=orep:96m:l512+delta+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$text=dict:p:64m:80%+lzp:64m:65:d1m:s32:h22:90%+4x4:b7mb:ppmd:12:192m} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
@@ -58,8 +58,8 @@ cat > sub.exp <<'EOF'
 [5d] c4 => {=orep:96m:l512+exe+delta+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$obj=orep:96m:l512+delta+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$text=dict+orep:96m:l512+delta+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$wav=tta:m1} {$bmp=mm+4x4:lzma:24mb:normal:32:bt4:mc8:lc4}
 [5t] c1 => {=dict:p:64m:80%+lzp:80m:105:d1m:s32:h22:92%+ppmd:13:192m}
 [5t] c4 => {=dict:p:64m:80%+lzp:64m:65:d1m:s32:h22:90%+4x4:b7mb:ppmd:12:192m}
-[3/$obj=2b] c1 => {=orep:96m:l512+exe+delta+lzma:96m:fast:32:mc6:lc4} {$text=dict:p:64m:85%+bwt:m1:8m:32:h20:a} {$bmp=mm+bwt:m1:l2048:a:e0} {$compressed=orep:96m:l512+plz:2} {$wav=tta} {$obj=orep:96m:l256:r512+delta+plz:4}
-[3/$obj=2b] c4 => {=orep:96m:l512+exe+delta+4x4:lzma:16mb:normal:16:mc4:lc4} {$text=bwt:m2:h20:a} {$bmp=mm+bwt:m1:l2048:a:e0} {$compressed=orep:96m:l512+4x4:plz:1} {$wav=tta} {$obj=orep:96m:l256:r512+4x4:plz:3}
+[3/$obj=2b] c1 => {=orep:96m:l512+exe+delta+lzma:96m:fast:32:mc6:lc4:pb1:h256m} {$text=dict:p:64m:85%+bwt:m1:8m:32:h20:a} {$bmp=mm+bwt:m1:l2048:a:e0} {$compressed=orep:96m:l512+plz:2} {$wav=tta} {$obj=orep:96m:l256:r512+delta+plz:4}
+[3/$obj=2b] c4 => {=orep:96m:l512+exe+delta+4x4:lzma:24mb:normal:20:mc5:lc5:pb1:h64m} {$text=bwt:m2:h20:a} {$bmp=mm+bwt:m1:l2048:a:e0} {$compressed=orep:96m:l512+4x4:plz:1} {$wav=tta} {$obj=orep:96m:l256:r512+4x4:plz:3}
 [lzma/$text=ppmd] c1 => {=lzma} {$text=ppmd}
 [lzma/$text=ppmd] c4 => {=lzma} {$text=ppmd}
 [xlzma:64m] c1 => {=4x4:lzma:64m}
@@ -83,7 +83,7 @@ ck "empty text: no chains" 'grep -q "^\[\] c1 =>$" odd.out'
 echo '-- canonical methods'
 "$T" canon "$ROOT/tests/policy_chains.txt" 0 1 1000 65536 100000 1048576 5000000 33554432 100000000 1000000000 5000000000 > canon.txt
 ck "canon checksum (same as the replaced code)" '[ "$(md5sum < canon.txt | cut -c1-32)" = ffdd4418fe9437840c95bebd39c56b48 ]'
-printf '%s\n' 'lzma:96m:normal:32:bt4:mc8:lc4:pb1' 'orep:96m:l256:c2:r512' 'dict:p:64m:80%' 'lzp:80m:105:d1m:s32:h22:92%' 'bwt:m1:l2048:a' 'plz:2' 'ppmd:13:192m' '4x4:lzma:24mb:normal:20:mc6:lc5:pb1' 'mm:d1' 'tta:m1' 'lz4:hc' 'lzma:max' 'lzma:fastest' 'orep:d0' 'ppmd:4097m' 'lzma:bad' > c.txt
+printf '%s\n' 'lzma:96m:normal:32:bt4:mc8:lc4:pb1' 'orep:96m:l256:c2:r512' 'dict:p:64m:80%' 'lzp:80m:105:d1m:s32:h22:92%' 'bwt:m1:l2048:a' 'plz:2' 'ppmd:13:192m' '4x4:lzma:24mb:normal:20:mc6:lc5:pb1' 'mm:d1' 'tta:m1' 'lz4:hc' 'lzma:max' 'lzma:fastest' 'orep:d0' 'ppmd:4097m' 'lzma:bad' 'lzma:96m:fast:32:mc6:lc4:pb1:h256m' '4x4:lzma:24mb:normal:20:mc5:lc5:pb1:h64m' > c.txt
 "$T" canon c.txt 1048576 > c.out
 cat > c.exp <<'EOF'
 [lzma:96m:normal:32:bt4:mc8:lc4:pb1] 1048576 => lzma:1035kb:normal:bt4:32:mc8:pb1:lc4
@@ -102,6 +102,8 @@ cat > c.exp <<'EOF'
 [orep:d0] 1048576 => orep:1035kb:d1b
 [ppmd:4097m] 1048576 => ppmd:10:4195328kb
 [lzma:bad] 1048576 => lzma:bad
+[lzma:96m:fast:32:mc6:lc4:pb1:h256m] 1048576 => lzma:1035kb:h2816kb:fast:32:mc6:pb1:lc4
+[4x4:lzma:24mb:normal:20:mc5:lc5:pb1:h64m] 1048576 => 4x4:lzma:1035kb:h2816kb:normal:20:mc5:pb1:lc5
 EOF
 ck "canon subset" 'diff c.exp c.out >/dev/null || { diff c.exp c.out | head -5; false; }'
 # memory limit: the stage shrinks and stays canonical (canonizing it again changes nothing)
@@ -190,6 +192,20 @@ for L in 1 2 3 5 9 x 5x ex3 3d; do
   PARC_THREADS=2 "$PARC" a a.parc tree -m$L -y >/dev/null 2>&1 && "$PARC" x a.parc -dpout -y >/dev/null 2>&1
   ck "-m$L round trip" 'diff -r tree out/tree >/dev/null 2>&1'
 done
+# one job: with 2+ threads a solid block that fits the lzma window of the one-thread chain is
+# one lzma stream (parc_encoders.OneJobMethod): at -m4 the same stream as with one thread, at
+# -m3 the jNbinary row (normal parser); a bigger block keeps 4x4
+mkdir -p oj; cp table oj/t.bin
+rm -f o1.parc o4.parc
+PARC_THREADS=1 "$PARC" a o1.parc oj -m4 >/dev/null 2>&1; PARC_THREADS=4 "$PARC" a o4.parc oj -m4 >/dev/null 2>&1
+ck "-m4 one job: no 4x4, same block as one thread" '! "$PARC" lb o4.parc | grep -q 4x4 && [ "$("$PARC" lb o1.parc | grep "  data" | sed "s/pos=[0-9]* *//")" = "$("$PARC" lb o4.parc | grep "  data" | sed "s/pos=[0-9]* *//")" ]'
+rm -f o3.parc; PARC_THREADS=4 "$PARC" a o3.parc oj -m3 >/dev/null 2>&1
+ck "-m3 one job: the j3binary chain (normal parser), not 4x4" '"$PARC" lb o3.parc | grep "  data" | grep -v "orig=0 " | grep -q "+lzma:[0-9]*kb:h[0-9]*kb:normal:16:mc4:pb1:lc4$" && ! "$PARC" lb o3.parc | grep -q 4x4'
+head -c 3000000 /dev/urandom | base64 > oj/big.b64
+rm -f oj.parc; PARC_THREADS=4 "$PARC" a oj.parc oj/t.bin '-m(lzma:1mb:normal|4x4:lzma:256kb:normal)' >/dev/null 2>&1
+ck "fits the window: lzma" '"$PARC" lb oj.parc | grep "  data" | grep -v "orig=0 " | grep -q " lzma:"'
+rm -f oj.parc; PARC_THREADS=4 "$PARC" a oj.parc oj '-m(lzma:1mb:normal|4x4:lzma:256kb:normal)' >/dev/null 2>&1
+ck "bigger than the window: 4x4" '"$PARC" lb oj.parc | grep "  data" | grep -v "orig=0 " | grep -q " 4x4:lzma:" && "$PARC" t oj.parc >/dev/null 2>&1'
 out=$("$PARC" --print-config 2>&1)
 ck "--print-config sections" 'echo "$out" | grep -q "^\[Compression methods\]" && echo "$out" | grep -q "^\[Presets\]" && echo "$out" | grep -q "^\[File groups\]"'
 

@@ -50,6 +50,13 @@ function CompressMem(const Method: string; Src: PByte; SrcLen: SizeInt): TBytes;
   archivo, así que el descompresor también reserva solo eso. }
 function LimitMethodToSize(const Method: string; DataSize: Int64): string;
 
+{ Variante de un trabajo (ver OneJobMethod): MtMethod es la cadena de un grupo resuelta con
+  los hilos de la operación y StMethod la de un trabajo (DecodeOneJobMethod: la de un hilo, o
+  la fila "j" de la familia). Se guarda el par solo si las dos cadenas son iguales salvo etapas
+  "4x4:<lzma>" (sin :b) que en la de un trabajo son "lzma:..."; la ventana es el diccionario
+  más chico de esas etapas lzma. Se llama antes de comprimir (no es seguro con hilos). }
+procedure RegisterOneJobVariant(const MtMethod, StMethod: string);
+
 { Memoria que usa la cadena de codificadores de un bloque de DataSize bytes (todas sus etapas
   están vivas a la vez): estimación por etapa (ver StageEncodeMem). }
 function EncodeMemEstimate(const Method: string; DataSize: Int64): Int64;
@@ -246,13 +253,86 @@ begin
       Break;   // desde acá, el método interno
 end;
 
+type
+  TOneJobPair = record
+    Mt, St: string;
+    Window: Int64;    // el diccionario más chico de las etapas lzma de St
+  end;
+
+var
+  OneJobPairs: array of TOneJobPair;
+
+procedure RegisterOneJobVariant(const MtMethod, StMethod: string);
+var
+  A, B: TStringArray;
+  Inner: string;
+  Bs: SizeInt;
+  i, n: Integer;
+  Win, D: Int64;
+  P: TLzmaEncParams;
+begin
+  if (MtMethod = '') or (MtMethod = StMethod) then Exit;
+  for i := 0 to High(OneJobPairs) do
+    if OneJobPairs[i].Mt = MtMethod then Exit;
+  A := MtMethod.Split(['+']);
+  B := StMethod.Split(['+']);
+  if Length(A) <> Length(B) then Exit;
+  n := 0;
+  Win := High(Int64);
+  for i := 0 to High(A) do
+  begin
+    if A[i] = B[i] then Continue;
+    if (StageName(A[i]) <> '4x4') or (StageName(B[i]) <> 'lzma') or Has4x4BlockParam(A[i]) then Exit;
+    Parse4x4(A[i], Inner, Bs);
+    if StageName(Inner) <> 'lzma' then Exit;
+    try
+      P := ParseLzmaEncParams(B[i].Split([':']));
+    except
+      on ELzmaEncParams do Exit;
+    end;
+    D := Int64(P.DictSize);
+    if D < Win then Win := D;
+    Inc(n);
+  end;
+  if n = 0 then Exit;
+  SetLength(OneJobPairs, Length(OneJobPairs) + 1);
+  with OneJobPairs[High(OneJobPairs)] do
+  begin
+    Mt := MtMethod;
+    St := StMethod;
+    Window := Win;
+  end;
+end;
+
+{ 4x4 de lzma con 2+ hilos cuando todo el bloque sólido entra en la ventana de la variante de
+  un trabajo (RegisterOneJobVariant): esa variante, un solo stream. 4x4 corta en bloques de
+  16-24 MB para repartirlos entre hilos y cada corte pierde el contexto anterior: ejecutables,
+  87 MB a 4 hilos, -m3/-m4/-m5 +0,5..+0,7 % contra FreeArc, cuyo 4x4 usa el diccionario como
+  bloque (un trabajo). El stream de lzma :normal usa el match finder multihilo (ht4 2 hilos,
+  bt4 3); en -m4/-m5 es la cadena de un hilo (la misma salida que con -mt1), en -m3 la fila
+  j3binary (el parser normal: la de un hilo es :fast). Los bloques más grandes que la ventana
+  siguen en 4x4 (TILIN, 1,8 GB). }
+function OneJobMethod(const Method: string; DataSize: Int64): string;
+var
+  i: Integer;
+begin
+  Result := Method;
+  if (BudgetThreads < 2) or (DataSize <= 0) then Exit;
+  for i := 0 to High(OneJobPairs) do
+    if OneJobPairs[i].Mt = Method then
+    begin
+      if DataSize <= OneJobPairs[i].Window then Result := OneJobPairs[i].St;
+      Exit;
+    end;
+end;
+
 function LimitMethodToSize(const Method: string; DataSize: Int64): string;
 var
   Lim: Int64;
 begin
   // limitDictionary + el texto canónico de cada compresor (parc_canon, PA-Lab): el mismo
   // método que guarda FreeArc para un bloque de ese tamaño
-  Result := LimitAndCanonize(Balance4x4(Method, DataSize), DataSize);
+  Result := LimitAndCanonize(Balance4x4(OneJobMethod(Method, DataSize), DataSize), DataSize);
   // y la memoria de los codificadores: -lc o el límite automático (75 % de la RAM; en 32 bits
   // también lo que entra en el espacio de direcciones). Sin esto -m9 en win32 se quedaba sin
   // memoria (rep:1gb + lzma bt4 de 192 MB + 4x4/bloques en paralelo)

@@ -142,12 +142,30 @@ begin
   if Result < MB then Result := MB;
 end;
 
+{ The ht4 rows (h<mem>) in the same proportion to the dictionary as written: h follows the
+  dictionary when it is cut to the block or to the memory limit (a 1 MB block of a
+  lzma:96m:h256m chain does not reserve 256 MB of rows). Rounded up to 64 KB. }
+procedure ScaleLzmaRows(var P: TLzmaEncParams; Dict0, Hash0: QWord);
+var
+  h: QWord;
+begin
+  if (Hash0 = 0) or (Dict0 = 0) or (P.DictSize >= Dict0) then Exit;
+  h := QWord(Trunc(Hash0 / Dict0 * P.DictSize));
+  h := (h + 65535) and not QWord(65535);
+  if h < 65536 then h := 65536;
+  P.HashSize := h;
+end;
+
 function CanonLzma(const Parts: TStringArray; Limit, MemLim: Int64): string;
 var
   P: TLzmaEncParams;
+  Dict0, Hash0: QWord;
 begin
   P := ParseLzmaEncParams(Parts);
+  Dict0 := P.DictSize;
+  Hash0 := P.HashSize;
   if (Limit > 0) and (Int64(P.DictSize) > Limit) then P.DictSize := Limit;
+  ScaleLzmaRows(P, Dict0, Hash0);
   {$IFNDEF CPU64}
   // a 32-bit process: the encoder in at most 2 GB (its address space is 2..4 GB)
   if MemLim <= 0 then MemLim := LZMA_MAX_32;
@@ -156,7 +174,10 @@ begin
   // memory: the next smaller dictionary of the form m * 2^k (m = 8..15) until it fits
   if MemLim > 0 then
     while (P.DictSize > MB) and (LzmaEncMemory(P) > QWord(MemLim)) do
+    begin
       P.DictSize := LowerDictStep(P.DictSize);
+      ScaleLzmaRows(P, Dict0, Hash0);
+    end;
   if P.DictSize < LZMA_MIN_DICT then P.DictSize := LZMA_MIN_DICT;
   Result := LzmaText(P);
 end;

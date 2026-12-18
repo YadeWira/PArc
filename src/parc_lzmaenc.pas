@@ -1991,7 +1991,8 @@ procedure MtBtGetMatches(mt: PMtState; d: PLongWord);
 var
   numProcessed, curPos, limit, avail, availSum, bi, k, size, size2, pos, cyc, cycSize,
     lenLimit, subValue, delta, curMatch, num, processed, mmm: LongWord;
-  h, sd: PLongWord;
+  temp, h2, h3, d2, d3, maxLen: LongWord;
+  h, sd, o, e, q, hash: PLongWord;
   cur: PByte;
 begin
   numProcessed := 0;
@@ -2054,9 +2055,12 @@ begin
         pos := LongWord(pos - subValue);
         mt^.pos := pos;
         RfNormalize(@mt^.hmf, subValue);
+        // las tablas hash2/hash3 son de este hilo en ht4 (ver MtHtGetMatches)
+        MfNormalize3(subValue, mt^.hmf.hash, mt^.hmf.fixedHashSize);
       end;
       if pos < cycSize then mmm := pos else mmm := cycSize;
       cur := mt^.buffer;
+      hash := mt^.hmf.hash;
       processed := 0;
       while (curPos < limit) and (size <> 0) do
       begin
@@ -2066,8 +2070,60 @@ begin
           prefetch(h^);
         end;
         sd := d + curPos;
-        num := LongWord(RfFindInsert(@mt^.hmf, cur, pos, mt^.hashBuf[mt^.hashBufPos], mmm,
-          lenLimit, 3, sd + 1) - sd);
+        { El mixing hash2/hash3 de Bt4GetMatches, que en bt4 hace el hilo LZ (MtBt4GetMatches):
+          en ht4 lo hace este hilo, que tiene la mitad de trabajo que el LZ. Las mismas tablas
+          (las de la parte fija de hash, que el LZ ya no toca), la misma ventana y el mismo
+          lenLimit (bytes disponibles desde la posición, como el btNumAvailBytes del LZ); los
+          pares de las filas con largo <= maxLen del mixing se descartan como allá. La salida
+          no cambia. }
+        o := sd + 1;
+        maxLen := 3;
+        temp := mt^.hmf.crc[cur[0]] xor cur[1];
+        h2 := temp and (kHash2Size - 1);
+        temp := temp xor (LongWord(cur[2]) shl 8);
+        h3 := temp and (kHash3Size - 1);
+        d2 := LongWord(pos - hash[h2]);
+        d3 := LongWord(pos - hash[kFix3HashSize + h3]);
+        hash[h2] := pos;
+        hash[kFix3HashSize + h3] := pos;
+        repeat
+          if (d2 < mmm) and ((cur - d2)^ = cur^) then
+          begin
+            o[0] := 2;
+            o[1] := d2 - 1;
+            Inc(o, 2);
+            if (cur - d2)[2] = cur[2] then
+            else if (d3 < mmm) and ((cur - d3)^ = cur^) then
+            begin
+              d2 := d3;
+              o[1] := d3 - 1;
+              Inc(o, 2);
+            end
+            else
+              Break;
+          end
+          else if (d3 < mmm) and ((cur - d3)^ = cur^) then
+          begin
+            d2 := d3;
+            o[1] := d3 - 1;
+            Inc(o, 2);
+          end
+          else
+            Break;
+          maxLen := UpdateMaxLen(cur, d2, maxLen, lenLimit);
+          o[-2] := maxLen;
+          Break;
+        until True;
+        e := RfFindInsert(@mt^.hmf, cur, pos, mt^.hashBuf[mt^.hashBufPos], mmm, lenLimit, 3, o);
+        // pares de las filas (largos crecientes): solo los de largo > maxLen
+        q := o;
+        while (q <> e) and (q[0] <= maxLen) do Inc(q, 2);
+        if q <> o then
+        begin
+          if q <> e then Move(q^, o^, (e - q) * SizeOf(LongWord));
+          e := o + (e - q);
+        end;
+        num := LongWord(e - sd);
         Inc(mt^.hashBufPos);
         sd^ := num - 1;
         Inc(curPos, num);
@@ -2337,7 +2393,8 @@ begin
   begin
     subValue := LongWord(lz^.pos - lz^.historySize - 1);
     lz^.pos := LongWord(lz^.pos - subValue);
-    MfNormalize3(subValue, lz^.hash, lz^.fixedHashSize);
+    // ht4: las tablas hash2/hash3 las usa y normaliza el hilo BT
+    if not mt^.ht then MfNormalize3(subValue, lz^.hash, lz^.fixedHashSize);
   end;
   Result := mt^.btNumAvailBytes;
 end;
@@ -2429,6 +2486,42 @@ begin
   p^.buffer := cur + 1;
   p^.pos := LongWord(p^.pos + 1);
   Result := distances;
+end;
+
+{ ht4 multihilo: el hilo BT ya hizo el mixing hash2/hash3 (MtBtGetMatches), cada posición
+  trae su lista completa. }
+function MtHtGetMatches(p: PMatchFinder; distances: PLongWord): PLongWord;
+var
+  mt: PMtState;
+  bt: PLongWord;
+  len: LongWord;
+begin
+  mt := PMtState(p^.mt);
+  if mt^.btBufPos = mt^.btBufPosLimit then MtGetNextBlockBt(mt);
+  bt := mt^.btBufPos;
+  len := bt^;
+  Inc(bt);
+  if len <> 0 then Move(bt^, distances^, len * SizeOf(LongWord));
+  mt^.btBufPos := bt + len;
+  Dec(mt^.btNumAvailBytes);
+  p^.buffer := p^.buffer + 1;
+  p^.pos := LongWord(p^.pos + 1);
+  Result := distances + len;
+end;
+
+procedure MtHtSkip(p: PMatchFinder; num: LongWord);
+var
+  mt: PMtState;
+begin
+  mt := PMtState(p^.mt);
+  repeat
+    if mt^.btBufPos = mt^.btBufPosLimit then MtGetNextBlockBt(mt);
+    Dec(mt^.btNumAvailBytes);
+    Inc(mt^.btBufPos, mt^.btBufPos^ + 1);
+    p^.buffer := p^.buffer + 1;
+    p^.pos := LongWord(p^.pos + 1);
+    Dec(num);
+  until num = 0;
 end;
 
 procedure MtBt4Skip(p: PMatchFinder; num: LongWord);
@@ -4105,8 +4198,16 @@ begin
       MfCreate(@mf, LongWord(d), kNumOpts + kMtHashBufferSize + nb * kMtBtBlockSize, numFastBytes,
         LZMA_MATCH_LEN_MAX + 1 + kMtHashBlockSize);
       FMt := MtCreate(@mf, nb, nt = 2);
-      GetMatchesF := @MtBt4GetMatches;
-      SkipF := @MtBt4Skip;
+      if mf.htMode then
+      begin
+        GetMatchesF := @MtHtGetMatches;
+        SkipF := @MtHtSkip;
+      end
+      else
+      begin
+        GetMatchesF := @MtBt4GetMatches;
+        SkipF := @MtBt4Skip;
+      end;
     except
       // sin memoria para los buffers de más (o ventana demasiado grande): un hilo
       on EOutOfMemory do useMt := False;
