@@ -12,5 +12,8 @@
   TEXT_BIAS = -158029;
   W_SPACES = 0;
   W_CONTROLS = 0;
-  // per level (the chains differ): added to TEXT_BIAS
-  TEXT_LEVEL_BIAS: array[1..9] of Int64 = (0, 0, 0, 0, 0, 0, 0, 0, 0);
+  // per level (the chains differ): added to TEXT_BIAS. From -m4 on (ppmd chains) text needs
+  // a clearer score: in a solid block, borderline files (RTF with pictures, data tables with
+  // words) cost ppmd more than they gain against the lzma chains (2026-12-18, against
+  // FreeArc 0.67.1 on the text/prose/document/exe sets: text -m6 +2.72 % -> -0.11 %)
+  TEXT_LEVEL_BIAS: array[1..9] of Int64 = (0, 0, 0, 50000, 50000, 50000, 50000, 50000, 50000);

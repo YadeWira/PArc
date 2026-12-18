@@ -30,7 +30,7 @@ the FreeArc 0.67 tree is in git history (whole tree up to `82ea8d9`, `Compressio
 | GUI | ❌ dropped |
 | `.zip/.7z/.rar` containers | ➡ moved to FreeArc-ex (tag `entrega-arc`) |
 | SFX (creation) | ❌ dropped: `parcsfx` is not built and `-sfx` does not exist; old SFX archives are read/extracted and updating them preserves their stub |
-| Performance vs FreeArc 0.67.1 | ✅ on TILIN.tar (2026-10-30) PArc wins size, compression and verify time at every `-m1`…`-m9` with 1 thread, and with 4 threads except `-m5` compression (a tie); remaining small losses per set are listed in TODO.md; `-mx` is fast to decode, `-mxx` is the CM maximum (see below) |
+| Performance vs FreeArc 0.67.1 | 2026-12-18 full comparison (6 sets × 10 levels × T1/T4): PArc smaller in 100 of 120 cells and faster to compress in all; open losses in [§ Performance](#performance-vs-freearc-0671). Earlier: ✅ on TILIN.tar (2026-10-30) PArc wins size, compression and verify time at every `-m1`…`-m9` with 1 thread, and with 4 threads except `-m5` compression (a tie); remaining small losses per set are listed in TODO.md; `-mx` is fast to decode, `-mxx` is the CM maximum (see below) |
 
 ## What it does today
 
@@ -70,6 +70,55 @@ the FreeArc 0.67 tree is in git history (whole tree up to `82ea8d9`, `Compressio
 
 Goal: make `-m1`…`-m9`/`-mx` produce **smaller archives in less time** than FreeArc 0.67.1
 with its built-in presets (`arc.exe -cfg-`), without comparing containers or compatibility.
+
+### Full comparison 2026-12-18 (after own dict, MIT)
+
+Main `f931022` and then the grouping fix below, against FreeArc 0.67.1 (`Arc.exe -cfg- -mtN`
+under Wine, which adds about 0.4–1 s per run), `-m1`…`-m9`/`-mx`, 1 and 4 threads, sets
+`text`, `prose`, `document`, `exe`, `table` (17–275 MB, best of 2) and TILIN.tar (1.88 GB, one
+run); 4 cores per run (taskset). Scripts and raw CSVs: `/mnt/IA_LAB/agentes/PArc/vsfa/`
+(`job.sh`, `results.csv` = main and FreeArc, `results_new*.csv` = the fix, `final.txt`).
+
+On main the codecs were not the problem (the same chain on the same files ties or wins:
+prose, one block of `dict+lzp+ppmd:16`, PArc 2,863,327 vs 2,870,477; exe, one block of
+`rep/orep+exe+delta+lzma:fast`, 51,211,821 vs 51,207,927); the losses came from the content
+grouping:
+- TILIN.tar `-m5`…`-mx` +17…+45 % (and ~1000 s to decode): its 5 samples split between
+  compressed and binary, so the name decided, and `*.tar` is `$text` (ppmd over 1.9 GB);
+  at `-m2`…`-m4` the compressed majority sent it to the `$compressed` chains (+0.8…+4 %).
+- exe `-m2`…`-m4` +2…+4 %: 33 MB of installers (MZ + compressed payload) in `orep+plz`.
+- text `-m4`…`-mx` +2.7…+3.4 %, prose `-m6`…`-mx` +0.9 %: borderline files (RTF with
+  pictures, tables with words) in the ppmd block.
+
+Fix (`parc_solid.pas`, `parc_filetype_weights.inc`): no majority and no text sample -> binary;
+compressed in most samples but not all -> binary; an executable header (MZ, ELF, Mach-O) with
+a compressed verdict -> binary; compressed data in a `$text` file at levels with no
+`$compressed` method -> binary; `TEXT_LEVEL_BIAS` 50000 from `-m4` (sweep 0…80000 on four
+sets: 50000 best on text/prose, neutral on document/exe).
+
+Size, PArc − FreeArc (negative = PArc smaller), main -> fix; only cells that changed or lose:
+
+| set | levels | T | main | fix |
+|---|---|---|---:|---:|
+| TILIN | `-m5`…`-mx` | 1, 4 | +16.8…+45.2 % | −0.05…−1.54 % |
+| TILIN | `-m2`/`-m3`/`-m4` | 4 | −0.22/+2.23/+0.81 % | −2.55/−2.07/−1.58 % |
+| TILIN | `-m2`/`-m3`/`-m4` | 1 | +1.24/+4.24/+3.31 % | −1.12/+0.20/+0.09 % |
+| text | `-m6`…`-mx` | 1, 4 | +2.72…+2.75 % | −0.09…−0.11 % |
+| text | `-m4`/`-m5` | 1 | +3.38/+3.06 % | +1.07/+0.45 % |
+| text | `-m5` | 4 | +3.18 % | +0.50 % |
+| prose | `-m6`…`-mx` | 1, 4 | +0.88 % | +0.19 % |
+| exe | `-m3`/`-m4` | 1 | +4.15/+3.47 % | +0.07/+0.18 % |
+| exe | `-m3`/`-m4`/`-m5` | 4 | +4.39/+4.23/+0.72 % | +0.50/+0.71/+0.71 % |
+| document | `-m5` | 1 | +0.10 % | +0.10 % |
+
+Every other cell of the 120 was already smaller and stays so (table −2.98…−18.12 %). Compression
+is faster than FreeArc in all 120 cells (TILIN `-m6`…`-mx` 1.3–1.6×, `-m2`…`-m4` 1.3–14×).
+Decompression is faster except `table` `-m3`…`-mx` with 1 thread (bwt/ppmd blocks: 17–26 s vs
+14–16 s) and `-m2`…`-m4` with 4 threads (4.3–7.4 s vs 2.8–7.2 s), and prose `-mx` T4 (2.50 vs
+2.44 s). TILIN with 1 thread now decodes `-m6`…`-mx` in 41–50 s (FreeArc 67–75 s).
+
+Still open: the size cells above that remain positive (text `-m4`/`-m5`, prose `-m6`+, exe
+`-m3`…`-m5`, TILIN T1 `-m3`/`-m4`, document `-m5` T1) and `table` decode time.
 
 Measured with `tests/bench_vs_freearc.sh` on four corpora (5–43 MB): text, binaries, mixed
 and 3,000 small files. Both use 4 threads (`PARC_THREADS=4`, `-mt4`); time is the best of two

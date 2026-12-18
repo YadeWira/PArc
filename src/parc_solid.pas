@@ -21,7 +21,11 @@
      at 3 (from 128 KB) or 5 (from 8 MB) evenly spread places, 64 KB each, and the verdict of
      more than half of the samples counts, and a file whose first sample is text and has no
      compressed sample goes to text; when the default method is lzma in its max mode (-m6 and
-     up) text needs every sample (against it the text methods only win on clear text). An
+     up) text needs every sample (against it the text methods only win on clear text). A big
+     file whose samples mix binary and compressed data (no majority and no text sample, or
+     compressed in most samples but not all), and an executable whose body looks compressed,
+     go to the binary chains, whatever the name says (a .tar is $text by name); compressed
+     data in a $text file when the list has no $compressed method also goes to binary. An
      extension with 8 or more files of the same kind keeps one verdict when one covers 90 % of
      its judged bytes (a few big object files that look like text in places stay binary);
      small files are judged together with their
@@ -407,6 +411,19 @@ begin
   end;
 end;
 
+{ PE/DOS (MZ), ELF or Mach-O header at the start of a file. }
+function LooksExecutable(Buf: PByte; n: Integer): Boolean;
+var
+  M: LongWord;
+begin
+  Result := False;
+  if n < 4 then Exit;
+  if (Buf[0] = Ord('M')) and (Buf[1] = Ord('Z')) then Exit(True);
+  M := LongWord(Buf[0]) or (LongWord(Buf[1]) shl 8) or (LongWord(Buf[2]) shl 16) or (LongWord(Buf[3]) shl 24);
+  Result := (M = $464C457F) or (M = $FEEDFACE) or (M = $FEEDFACF) or (M = $CEFAEDFE) or
+    (M = $CFFAEDFE) or (M = $BEBAFECA);
+end;
+
 function VerdictOf(Buf: PByte; n, Level: Integer): TVerdict;
 var
   T: string;
@@ -425,6 +442,7 @@ var
   Fs: TFileStream;
   Size, P: Int64;
   V, W, FirstV: TVerdict;
+  Exe: Boolean;
   Votes: array[TVerdict] of Integer;
   F: ^TPlanFile;
 
@@ -473,6 +491,7 @@ begin
         Size := F^.Size;
         FillChar(Votes, SizeOf(Votes), 0);
         Samples := 0;
+        Exe := False;
         if OpenRead(F^.DiskPath, Fs) then
         try
           if Size <= 2 * SAMPLE then Samples := 1
@@ -488,7 +507,11 @@ begin
               n := ReadAt(Fs, P, @Buf[0], SAMPLE);
             end;
             W := VerdictOf(@Buf[0], n, Level);
-            if k = 0 then FirstV := W;
+            if k = 0 then
+            begin
+              FirstV := W;
+              Exe := LooksExecutable(@Buf[0], n);
+            end;
             Inc(Votes[W]);
           end;
         finally
@@ -499,6 +522,16 @@ begin
         Samples := Samples - Votes[vNone];
         for W := vText to vBin do
           if 2 * Votes[W] > Samples then V := W;
+        // no majority and no sample that looks like text (binary parts and compressed parts,
+        // e.g. a big .tar of programs and archives): the binary chains, whatever the name says
+        if (V = vNone) and (Samples > 0) and (Votes[vText] = 0) then V := vBin;
+        // compressed in most samples but not all: a mix (a .tar of programs and archives); the
+        // binary chains code both parts, the $compressed chains only the compressed one
+        if (V = vComp) and (Votes[vComp] < Samples) then V := vBin;
+        // an executable whose body looks compressed (an installer, a packed program): its
+        // code and headers still gain from the binary chains with the exe filter (exe set,
+        // -m2..-m4: 33 MB of installers in the $compressed chains cost 2-4 %)
+        if (V = vComp) and Exe then V := vBin;
         // against a strong binary method, text has to be text everywhere
         if (V = vText) and StrictText and (Votes[vText] < Samples) then V := vMixed;
         // otherwise a file that starts as text and has no compressed part goes to text (the
@@ -912,7 +945,10 @@ begin
         else
           case Units[u].Verdict of
             vText: if (iText > 0) and ((t = 0) or (t = iComp)) then Kind[i] := iText;
-            vComp: if iComp > 0 then Kind[i] := iComp;
+            // compressed data and no $compressed method (-m5 and up): not the text chains either
+            vComp: if iComp > 0 then Kind[i] := iComp
+                   else if t = iText then Kind[i] := KindOf(GM, GmBit, K[i].Groups,
+                     (QWord(1) shl Max(0, GmBit[t])));
             vBin:  if (t = iText) or (t = iComp) then Kind[i] := KindOf(GM, GmBit, K[i].Groups,
                      (QWord(1) shl Max(0, GmBit[t])));
           end;
