@@ -359,7 +359,7 @@ end;
 { ---------------------------------------------------------------------------------------- }
 
 type
-  TVerdict = (vNone, vText, vComp, vBin, vMixed);
+  TVerdict = (vNone, vText, vComp, vBin, vEnc, vMixed);
   TCheckKind = (ckData, ckMedia);
 
   { A unit to judge: one file, or a run of small files judged together. }
@@ -377,6 +377,7 @@ type
     Units: ^TCheckUnit;
     UFirst, UCount: Integer;
     StrictText: Boolean;
+    Encoded: Boolean;        // base64 gets its own verdict (the text chain is ppmd)
     Level: Integer;
     procedure Process; override;
   end;
@@ -424,7 +425,7 @@ begin
     (M = $CFFAEDFE) or (M = $BEBAFECA);
 end;
 
-function VerdictOf(Buf: PByte; n, Level: Integer): TVerdict;
+function VerdictOf(Buf: PByte; n, Level: Integer; Encoded: Boolean): TVerdict;
 var
   T: string;
 begin
@@ -432,6 +433,10 @@ begin
   T := DetectDatatype(Buf, n, Level);
   if Pos('$text', T) > 0 then Result := vText
   else if Pos('$compressed', T) > 0 then Result := vComp
+  else if T = 'base64' then
+  begin
+    if Encoded then Result := vEnc else Result := vText;
+  end
   else Result := vBin;
 end;
 
@@ -506,7 +511,7 @@ begin
               P := (Size - SAMPLE) * k div (Samples - 1);
               n := ReadAt(Fs, P, @Buf[0], SAMPLE);
             end;
-            W := VerdictOf(@Buf[0], n, Level);
+            W := VerdictOf(@Buf[0], n, Level, Encoded);
             if k = 0 then
             begin
               FirstV := W;
@@ -520,7 +525,7 @@ begin
         // the verdict of more than half of the samples (none: the name decides)
         V := vNone;
         Samples := Samples - Votes[vNone];
-        for W := vText to vBin do
+        for W := vText to vEnc do
           if 2 * Votes[W] > Samples then V := W;
         // no majority and no sample that looks like text (binary parts and compressed parts,
         // e.g. a big .tar of programs and archives): the binary chains, whatever the name says
@@ -540,7 +545,7 @@ begin
         // look like text went to ppmd, 10 MB of images in table at -m4/-m5: 3 s to decode; at
         // -m3 table -1.7 % and faster; the fast bwt chain of -m2 still takes them, text +1.2 %)
         if (FirstV = vText) and (Votes[vComp] = 0) and
-           ((Level < 3) or (Votes[vBin] <= Votes[vText])) and not StrictText then V := vText;
+           ((Level < 3) or (Votes[vBin] + Votes[vEnc] <= Votes[vText])) and not StrictText then V := vText;
         Verdict := V;
       end
       else
@@ -550,7 +555,7 @@ begin
         Size := 0;
         for i := First to First + Count - 1 do Inc(Size, Files[Order[i]].Size);
         if Size <= SAMPLE then
-          Verdict := VerdictOf(@Buf[0], ReadRun(First, SAMPLE), Level)
+          Verdict := VerdictOf(@Buf[0], ReadRun(First, SAMPLE), Level, Encoded)
         else
         begin
           P := 0;
@@ -560,9 +565,14 @@ begin
             Inc(P, Files[Order[i]].Size);
             Inc(i);
           end;
-          V := VerdictOf(@Buf[0], ReadRun(First, SAMPLE), Level);
-          W := VerdictOf(@Buf[0], ReadRun(i, SAMPLE), Level);
+          V := VerdictOf(@Buf[0], ReadRun(First, SAMPLE), Level, Encoded);
+          W := VerdictOf(@Buf[0], ReadRun(i, SAMPLE), Level, Encoded);
           if V = vNone then V := W
+          // text with some encoded binary: text (encoded data has to be clear)
+          else if (V in [vText, vEnc]) and (W in [vText, vEnc]) then
+          begin
+            if W <> V then V := vText;
+          end
           else if (W <> vNone) and (W <> V) then V := vMixed;
           Verdict := V;
         end;
@@ -746,6 +756,22 @@ begin
   Result := 0;
 end;
 
+{ A ppmd stage in the chain (also inside 4x4). }
+function HasPpmd(const Method: string): Boolean;
+var
+  St, Parts: TStringArray;
+  i, j: Integer;
+begin
+  Result := False;
+  St := Method.Split(['+']);
+  for i := 0 to High(St) do
+  begin
+    Parts := Trim(St[i]).Split([':']);
+    for j := 0 to High(Parts) do
+      if LowerCase(Trim(Parts[j])) = 'ppmd' then Exit(True);
+  end;
+end;
+
 function PlanSolidBlocks(const Files: array of TPlanFile; const GM: TGroupMethods;
   const Limits: TSolidLimits; Level: Integer): TPlanBlocks;
 var
@@ -893,6 +919,7 @@ begin
       Jobs[High(Jobs)].UFirst := u;
       Jobs[High(Jobs)].UCount := j - u;
       Jobs[High(Jobs)].StrictText := StrongBinary(GM[0].Method);
+      Jobs[High(Jobs)].Encoded := (iText > 0) and HasPpmd(GM[iText].Method);
       Jobs[High(Jobs)].Level := Level;
       u := j;
     end;
@@ -930,8 +957,8 @@ begin
         end;
       if (Units[u].Kind = ckData) and (n >= CLASS_FILES) and (K[Order[Units[u].First]].Ext <> '') then
       begin
-        Tot := VBytes[vText] + VBytes[vComp] + VBytes[vBin] + VBytes[vMixed];
-        for V := vText to vBin do
+        Tot := VBytes[vText] + VBytes[vComp] + VBytes[vBin] + VBytes[vEnc] + VBytes[vMixed];
+        for V := vText to vEnc do
           if (Tot > 0) and (VBytes[V] * 100 >= Tot * CLASS_PCT) then
             for x := u to j do Units[x].Verdict := V;
       end;
@@ -955,13 +982,16 @@ begin
                      (QWord(1) shl Max(0, GmBit[t])));
             vBin:  if (t = iText) or (t = iComp) then Kind[i] := KindOf(GM, GmBit, K[i].Groups,
                      (QWord(1) shl Max(0, GmBit[t])));
+            // encoded binary (base64) that would go to text by name or by content: its own
+            // block with the default chain
+            vEnc:  if (iText > 0) and ((t = 0) or (t = iText)) then Kind[i] := Length(GM);
           end;
       end;
   end;
 
   // per kind, in order; then the blocks, ordered by their first file
-  SetLength(Lists, Length(GM));
-  SetLength(Counts, Length(GM));
+  SetLength(Lists, Length(GM) + 1);
+  SetLength(Counts, Length(GM) + 1);
   for i := 0 to High(Order) do
   begin
     t := Kind[Order[i]];
@@ -971,11 +1001,14 @@ begin
   end;
   SetLength(Posn, Length(Files));
   for i := 0 to High(Order) do Posn[Order[i]] := i;
-  for t := 0 to High(GM) do
+  for t := 0 to Length(GM) do
   begin
     if Counts[t] = 0 then Continue;
     SetLength(Lists[t], Counts[t]);
-    Part := SplitRun(GM[t].Method, Files, Lists[t], Limits);
+    if t = Length(GM) then
+      Part := SplitRun(GM[0].Method, Files, Lists[t], Limits)
+    else
+      Part := SplitRun(GM[t].Method, Files, Lists[t], Limits);
     n := Length(Result);
     SetLength(Result, n + Length(Part));
     for i := 0 to High(Part) do Result[n + i] := Part[i];

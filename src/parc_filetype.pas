@@ -5,6 +5,7 @@
     - '$compressed': nothing to gain (order-0 entropy near 8 bits, few byte pairs repeated
       within 256 bytes): the fast chains of $compressed;
     - '$text': a context model (the $text chains: ppmd, bwt, cm) should beat an LZ coder;
+    - 'base64': would be '$text', but encoded binary (base64 runs) is a fair part of it;
     - 'default' otherwise (the LZ chains with filters).
   Statistics (integers only):
     1. whole chunk: byte histogram -> order-0 entropy H0 and the share of letters;
@@ -38,6 +39,7 @@ type
     Hit3, Hit5: Integer;  // next byte as after the same 3 / 5 bytes last time, per 1024
     MatchBytes: Integer;  // bytes in LZ matches, per 1024
     NearPairs: Integer;   // pairs seen again within 256 bytes, per 1024 (only H0 >= 7.6 bits)
+    Base64: Integer;      // bytes in base64-like runs, per 1024 bytes of the chunk
   end;
 
 { Type of Buf[0..BufSize-1] for the preset level Level (1..9; the bias towards '$text' can
@@ -65,6 +67,15 @@ const
   COMPRESSED_NEAR = 115;
   // '$text': W_* . stats > TEXT_BIAS (weights per unit of each field), only below 7.6 bits
   TEXT_MAX_H0 = 1946;
+  // 'base64' instead of '$text': at least B64_SHARE per 1024 bytes of the chunk in runs of
+  // B64_RUN or more base64 characters (see Base64Cover). The planner gives those files their
+  // own block with the binary chain when the text chain is ppmd: a context model of order up
+  // to 18 gains nothing on 6-bit random symbols and, in a solid block, they cost it more than
+  // their size coded by lzma (prose -m6: data: URI pictures, Post-it ink, -1.1 %; text set
+  // -m4..-mx -0.3 %; bwt chains (-m2, -m3, -m4 with 4 threads) lose, so not there). The share
+  // is flat from 16 to 64 on those sets; 128 and up leave out files with a few KB of it.
+  B64_RUN = 40;
+  B64_SHARE = 32;
   {$I parc_filetype_weights.inc}
 
 type
@@ -177,6 +188,46 @@ begin
   end;
 end;
 
+{ Bytes of P[0..N-1] in runs of at least B64_RUN characters of the base64 alphabet that mix
+  lower case, upper case, digits and a letter beyond 'f' (or '+', '/'): encoded binary (data:
+  URIs, ink and pictures in XML, MIME parts, keys), not words, numbers or hex dumps. }
+function Base64Cover(P: PByte; N: Integer): Integer;
+var
+  i, Start, Flags, f: Integer;
+  c: Byte;
+begin
+  Result := 0;
+  Start := 0;
+  Flags := 0;
+  for i := 0 to N do
+  begin
+    if i < N then
+    begin
+      c := P[i];
+      case c of
+        Ord('a')..Ord('f'): f := 1;
+        Ord('g')..Ord('z'): f := 1 or 8;
+        Ord('A')..Ord('F'): f := 2;
+        Ord('G')..Ord('Z'): f := 2 or 8;
+        Ord('0')..Ord('9'): f := 4;
+        Ord('+'), Ord('/'): f := 8;
+      else
+        f := 0;
+      end;
+    end
+    else
+      f := 0;
+    if f <> 0 then
+      Flags := Flags or f
+    else
+    begin
+      if (i - Start >= B64_RUN) and (Flags = 15) then Inc(Result, i - Start);
+      Start := i + 1;
+      Flags := 0;
+    end;
+  end;
+end;
+
 function DatatypeStats(Buf: PByte; BufSize: Integer): TDatatypeStats;
 var
   T: PTables;
@@ -220,6 +271,7 @@ begin
   n := Hist[0, 127] - Hist[0, 9] - Hist[0, 10] - Hist[0, 13];
   for i := 0 to 31 do Inc(n, Hist[0, i]);
   Result.Controls := Int64(n) * 1024 div BufSize;
+  Result.Base64 := Int64(Base64Cover(Buf, BufSize)) * 1024 div BufSize;
   // the sample, from the middle
   n := BufSize;
   if n > SAMPLE_MAX then n := SAMPLE_MAX;
@@ -315,12 +367,14 @@ begin
   if S.Letters > TEXT_LETTER_STEP then Inc(Score, W_LETTER_STEP);
   if Level < 1 then Level := 1;
   if Level > 9 then Level := 9;
-  if Score > TEXT_BIAS + TEXT_LEVEL_BIAS[Level] then Result := '$text';
+  if Score > TEXT_BIAS + TEXT_LEVEL_BIAS[Level] then
+    if S.Base64 >= B64_SHARE then Result := 'base64'
+    else Result := '$text';
 end;
 
 function DetectDatatype(Buf: PByte; BufSize: Integer; Level: Integer): string;
 begin
-  if Buf = nil then Exit('$compressed $text');
+  if Buf = nil then Exit('$compressed $text base64');
   Result := DatatypeOfStats(DatatypeStats(Buf, BufSize), Level);
 end;
 
