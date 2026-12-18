@@ -145,9 +145,10 @@ function ParseDictBlockSize(const Params: TStringArray): SizeInt;
   integer is c<n> and a bare memory size the block size. }
 function ParseDictParams(const Params: TStringArray): TDictParams;
 
-{ The profile for the stages that follow dict (empty: from the p flag). }
+{ The profile for the stages that follow dict (empty: from the p flag); TuneFor gives its knobs
+  for a block of Len bytes. }
 function ProfileFor(const Tail: string; PFlag: Boolean): TDictProfile;
-function TuneFor(Profile: TDictProfile): TDictTune;
+function TuneFor(Profile: TDictProfile; Len: SizeInt): TDictTune;
 
 { Codes Data[0..Len); False if it is not worth it (or longer than MaxOut). When True, the coded
   block (after the mode byte), C.Total bytes, is at the start of Data (which then may be another
@@ -168,6 +169,7 @@ const
   CODE_CHUNK = 1 shl 20;
   MIN_CODES = 32;
   RARE_DIV2 = 800;
+  SMALL_BLOCK = 12 shl 20;  // TuneFor: lighter dictionaries below this block size
 
 
 var
@@ -266,8 +268,14 @@ begin
   if PFlag then Result := dpCm else Result := dpLz;
 end;
 
-function TuneFor(Profile: TDictProfile): TDictTune;
+function TuneFor(Profile: TDictProfile; Len: SizeInt): TDictTune;
+var
+  Small: Boolean;
 begin
+  // Blocks under SMALL_BLOCK take fewer two-byte entries and give fewer rare byte values away:
+  // with less text to repeat them, two-byte codes and escapes pay off less (2026-12-17: on
+  // 3.3 MB blocks of prose, text and HTML the large-block profiles lost 1-6 %).
+  Small := Len < SMALL_BLOCK;
   // LZMA: many entries (up to 128 groups of two-byte codes), two re-parsing rounds, one-byte
   // codes by frequency more than by length, few rare byte values given away
   Result.NP := 128;
@@ -276,7 +284,7 @@ begin
   Result.CapL := 3 * 256;
   Result.CapL2 := MaxInt div 4;
   Result.DC := 77;
-  Result.RareDiv := 120000;
+  Result.RareDiv := 200000;
   Result.MaxL := 64;
   Result.Rounds := 2;
   Result.Min1 := 2;
@@ -290,6 +298,11 @@ begin
   Result.WholeMin := 4;
   Result.NPDiv := 2;
   Result.MoreRare := True;
+  if Small then
+  begin
+    Result.NP := 8;
+    Result.RareDiv := 50000;
+  end;
   case Profile of
     dpCm:
       begin
@@ -297,6 +310,7 @@ begin
         Result.NP := 4;
         Result.CapL := 4 * 256;
         Result.RareDiv := 26000;
+        if Small then begin Result.NP := 1; Result.RareDiv := 200000; end;
         Result.Rounds := 1;
         Result.Join := False;
         Result.Caps := True;
@@ -309,6 +323,7 @@ begin
         Result.NP := 4;
         Result.CapL := 4 * 256;
         Result.RareDiv := 60000;
+        if Small then begin Result.NP := 2; Result.RareDiv := 200000; end;
         Result.Rounds := 1;
         Result.Join := False;
         Result.MoreRare := True;
@@ -316,9 +331,10 @@ begin
       end;
     dpBwt:
       begin
-        Result.NP := 16;
+        // few two-byte codes and rare values at any size (2026-12-17, with bwt's whole pieces)
+        Result.NP := 2;
         Result.CapL := 4 * 256;
-        Result.RareDiv := 26000;
+        Result.RareDiv := 200000;
         Result.Rounds := 1;
         Result.Join := False;
         Result.MoreRare := True;
@@ -331,6 +347,7 @@ begin
         Result.C1 := 384;
         Result.CapL := 640;
         Result.RareDiv := 60000;
+        if Small then begin Result.NP := 8; Result.C1 := 512; Result.RareDiv := 50000; end;
         Result.Rounds := 1;
         Result.Join := True;
         Result.MoreRare := False;
@@ -1340,7 +1357,7 @@ begin
   PutVInt(H, n, FInLen);
   Pr := FPar.Profile;
   if Pr = dpAuto then Pr := ProfileFor('', FPar.PFlag);
-  Tu := TuneFor(Pr);
+  Tu := TuneFor(Pr, FInLen);
   // MinCompression: the coded block must be at most N % of the input (more for the profiles
   // whose dictionaries replace less)
   Ok := DictEncodeBlock(FIn, FInLen, Tu, FCoded,
