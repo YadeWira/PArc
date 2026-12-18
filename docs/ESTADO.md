@@ -230,8 +230,15 @@ PArc − FreeArc (other sets and TILIN unchanged; all times still faster than Fr
 | text | `-m5` | 1 / 4 | +0.25/+0.44 % | −0.06/+0.12 % |
 | text | `-m4` | 1 | +0.95 % | +0.62 % |
 
-Still open after integrating `vsfa-exe`, `vsfa-prose` and `vsfa-decode`: see
-`/mnt/IA_LAB/agentes/PArc/vsfa/agents/integrate/final.md`.
+Integrated (`vsfa-integrated` = main + `vsfa-exe` + `vsfa-prose` + `vsfa-decode`), full matrix
+vs FreeArc 0.67.1 (5 sets x 2 passes + TILIN, `-m1`…`-mx`, T1/T4, 12 slots of 4 cores, both tools
+interleaved): every cell wins on size, including the former losses text `-m4` T1 (−0.37 %),
+`-m5` T1 (−0.06 %), `-m5` T4 (−0.14 %, the two changes together), prose `-m6`+ (−0.87 %), exe
+`-m3`…`-m5` and TILIN `-m3`/`-m4` T1. The only cells the loaded matrix showed as lost were
+compression time of text `-m4` T1 (17.81 vs 17.14 s) and `-m6` T1 (38.84 vs 38.61 s); re-measured
+serially, pinned, best of 3, they win (15.66 vs 18.68 s, 33.26 vs 40.82 s). Thinnest margins left:
+text `-m5` T1/T4 size (−0.06/−0.14 %), TILIN `-m6`…`-m8` size (−0.05…−0.11 %), prose `-m8` T4
+decode. Table and details: `/mnt/IA_LAB/agentes/PArc/vsfa/agents/integrate/final.md`.
 
 Measured with `tests/bench_vs_freearc.sh` on four corpora (5–43 MB): text, binaries, mixed
 and 3,000 small files. Both use 4 threads (`PARC_THREADS=4`, `-mt4`); time is the best of two
