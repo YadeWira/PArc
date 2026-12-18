@@ -170,6 +170,7 @@ const
   MIN_CODES = 32;
   RARE_DIV2 = 800;
   SMALL_BLOCK = 12 shl 20;  // TuneFor: lighter dictionaries below this block size
+  TINY_BLOCK = 2 shl 20;    // and fewer (or no) two-byte entries below this one
 
 
 var
@@ -270,12 +271,15 @@ end;
 
 function TuneFor(Profile: TDictProfile; Len: SizeInt): TDictTune;
 var
-  Small: Boolean;
+  Small, Tiny: Boolean;
 begin
   // Blocks under SMALL_BLOCK take fewer two-byte entries and give fewer rare byte values away:
   // with less text to repeat them, two-byte codes and escapes pay off less (2026-12-17: on
-  // 3.3 MB blocks of prose, text and HTML the large-block profiles lost 1-6 %).
+  // 3.3 MB blocks of prose, text and HTML the large-block profiles lost 1-6 %); under TINY_BLOCK
+  // the context-model and BWT profiles take no two-byte entries and the LZ ones one group (1 MB
+  // blocks: up to 20 % on very repetitive text).
   Small := Len < SMALL_BLOCK;
+  Tiny := Len < TINY_BLOCK;
   // LZMA: many entries (up to 128 groups of two-byte codes), two re-parsing rounds, one-byte
   // codes by frequency more than by length, few rare byte values given away
   Result.NP := 128;
@@ -353,6 +357,8 @@ begin
         Result.MoreRare := False;
       end;
   end;
+  if Tiny then
+    if Profile in [dpCm, dpMix, dpBwt] then Result.NP := 0 else Result.NP := 1;
 end;
 
 { ---------------- string tables ---------------- }
