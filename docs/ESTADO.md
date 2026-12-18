@@ -463,18 +463,27 @@ Round 5 (2026-12-17, short round before the merge):
   take fewer two-byte groups and give fewer rare byte values away (lzma: 8 groups, Len/50000;
   ppmd: 1, Len/200000; cm: 2, Len/200000; plz: 8, Len/50000, one-byte code cost 2). The bwt
   profile takes 2 groups and Len/200000 at any size; the lzma profile Len/200000 on large blocks.
-- Dict blocks alone (two steps, the same new back end for both; 61 cells: the presets' blocks of
-  text, prose, document, text2, prose2 and 3.3 MB / 7.8 MB cuts of prose, text and HTML): smaller
-  or equal in 37; larger in 24: HTML/XML with the LZ chains (+1.5…2.9 % on the 3.3 and 7.8 MB
-  HTML blocks; prose2 +0.1…0.3 %), the other 3.3 MB blocks with the LZ chains and `cm`
-  (+0.05…0.75 %), -m3 on HTML and 3.3 MB blocks (+0.05…0.54 %) and the document block at -m5 T4
-  (+0.40 %). Every large text block wins.
+  Under 2 MB the ppmd, cm and bwt profiles take no two-byte entries and lzma/plz one group
+  (`tests/cm.sh`, 20 copies of USO.md, 700 KB: round 4 had -m9 14,241 / -mxx 13,508 bytes against
+  main's 11,320 / 10,877; now about 11,700 / 11,500).
+- Dict blocks alone (two steps, the same new back end for both; 97 cells: the presets' blocks of
+  text, prose, document, text2, prose2, and 7.8 MB / 3.3 MB / 1 MB cuts of prose, text and HTML,
+  and the 700 KB USO.md×20 file): every large text block wins (−0.03…−2.96 %), prose at every
+  size wins or ties except a few LZ/cm cells (+0.15…0.75 %); larger in 47 of 97 cells, mostly
+  HTML/XML with the LZ chains (+1.5…2.9 %), HTML with the others (+0.2…0.95 %), 1–3.3 MB text
+  with the LZ chains and cm (+0.05…0.74 %), the document block at -m5 T4 (+0.40 %) and the
+  degenerate USO.md×20 (+1.6…7.8 %: the old filter's dictionary fits 20 identical copies better).
 - Presets through `parc` (main `0298cf3` vs this branch, one run each, sets as above plus text2
   and prose2): size wins or ties in 53 of 60 cells; prose -m3 −16.1 % (T1) / −19.4 % (T4), text
   −0.06…−1.62 %, text2 −0.07…−0.81 %; losses: prose2 -m4 +0.37 %, -mxx +0.42 %, -m9x +0.31 %,
   -m4x +0.12 %, -m5d +0.08 %; document -m5 T4 / -m9x / -m5d +0.06…0.07 %. Compression time is
   within noise except the lzma chains on text (-m4x/-m9x/-m5d T1 +8…13 %, as in round 4) and
   -mxx (+8 %); decompression equal except text -mxx (+11 %, lighter dictionary, more CM work).
+
+Tests (2026-12-18, linux64, `PARC_THREADS=4`): the whole suite (`tests/*.sh` but `fixes.sh` and
+`bench_vs_freearc.sh`) passes; after the last change cm, dict, smoke, policy, solid, bwt,
+`filters_cross.sh` (180 ok: same bytes on linux64/-noasm, linux32, linuxarm64, win64, win32) and
+`determinism.sh` (67 ok) again. `thread_budget.py` 83 ok, 1 failure (`srep -s-` at N=3, as on main).
 
 What is left: markup (HTML/XML) with the LZ chains, and the dictionary selection time on the
 lzma profile.
