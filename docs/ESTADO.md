@@ -265,7 +265,7 @@ What makes this possible (all inside `.parc`; the codecs are unchanged):
   directories with random nanoseconds.
 - Recovery is Reed-Solomon only; the `.arc` XOR scheme is gone.
 
-## Own `dict` replacing FreeArc's Dict (round 4, 2026-11-27)
+## Own `dict` replacing FreeArc's Dict (rounds 4–5, 2026-11-27 / 2026-12-17)
 
 `parc_dictenc.pas` (the port of FreeArc's Dict encoder) is deleted and `parc_dict.pas` is
 rewritten: PArc's own dictionary preprocessor, written from the method strings, the presets and
@@ -450,21 +450,37 @@ fixed on the way: after a capital-converted block the stage could overrun the ne
 win32); `determinism.sh` 67 ok; `thread_budget.py` 83 ok, 1 failure (`srep -s-` at N=3), which
 main `a05b8a6` also fails on this machine (2–3 failures there: that one and `-m3 -s-`).
 
-What is left (for whoever resumes this):
+Round 5 (2026-12-17, short round before the merge):
 
-1. -m3 (dict + bwt) at T1 on text/prose: no profile found that beats the old filter; possible
-   ideas: choose between two dictionaries by compressing a sample with the real bwt stage, or
-   size the coded block to the bwt block (8 MB).
-2. Markup-heavy text (prose2) with the LZ chains: +1.4…1.5 %; and the remaining time overruns
-   listed above (prose LZ chains, `-mxx`). A faster selection (fewer rounds on large samples)
-   or a sample below 16 MB for small blocks would buy time; a heavier `cm` profile would cut
-   `-mxx`'s decoding time at some ratio cost.
-3. The decision to merge (and whether the cells above are acceptable) is Wira's: the
-   alternative "no dict" costs +0.3…+10.5 % on prose (baseline above).
+- **The -m3 loss was bwt's, not dict's.** With `a`, bwt cut every piece of a block that its
+  segmenter had cut into quarters of the block size; on the prose set that cost 15–19 %
+  (dict + bwt block 3,527,088 → 2,888,466 bytes without the quarters) and it moved by ±1.5 % with a
+  few KB of shift, which is what made the round-4 tuning look hopeless. The quarters are gone
+  (text, documents, tables and images also gain 0.1–0.4 %, time equal or lower, memory about
+  the same). With whole pieces, dict's -m3 cell was +0.39 % (prose) / +0.28 % (text).
+- **Small blocks.** Round 4 tuned on 16–53 MB blocks; on 3.3 MB blocks of prose, text and HTML
+  (and the 4.7 MB prose2 set) every profile lost 1–6 % to the old filter. Blocks under 12 MB now
+  take fewer two-byte groups and give fewer rare byte values away (lzma: 8 groups, Len/50000;
+  ppmd: 1, Len/200000; cm: 2, Len/200000; plz: 8, Len/50000, one-byte code cost 2). The bwt
+  profile takes 2 groups and Len/200000 at any size; the lzma profile Len/200000 on large blocks.
+- Dict blocks alone (two steps, the same new back end for both; 61 cells: the presets' blocks of
+  text, prose, document, text2, prose2 and 3.3 MB / 7.8 MB cuts of prose, text and HTML): smaller
+  or equal in 37; larger in 24: HTML/XML with the LZ chains (+1.5…2.9 % on the 3.3 and 7.8 MB
+  HTML blocks; prose2 +0.1…0.3 %), the other 3.3 MB blocks with the LZ chains and `cm`
+  (+0.05…0.75 %), -m3 on HTML and 3.3 MB blocks (+0.05…0.54 %) and the document block at -m5 T4
+  (+0.40 %). Every large text block wins.
+- Presets through `parc` (main `0298cf3` vs this branch, one run each, sets as above plus text2
+  and prose2): size wins or ties in 53 of 60 cells; prose -m3 −16.1 % (T1) / −19.4 % (T4), text
+  −0.06…−1.62 %, text2 −0.07…−0.81 %; losses: prose2 -m4 +0.37 %, -mxx +0.42 %, -m9x +0.31 %,
+  -m4x +0.12 %, -m5d +0.08 %; document -m5 T4 / -m9x / -m5d +0.06…0.07 %. Compression time is
+  within noise except the lzma chains on text (-m4x/-m9x/-m5d T1 +8…13 %, as in round 4) and
+  -mxx (+8 %); decompression equal except text -mxx (+11 %, lighter dictionary, more CM work).
 
-Work files: `/mnt/IA_LAB/agentes/PArc/dict4/` (scripts: `ab.sh`/`ab2.sh` presets old vs new,
-`mkcells.sh` + `cells.sh` the presets' own dict blocks, `table.py`; logs `ab_base.csv`,
-`ab_final3/4/5.csv`, `ab_val*.csv`).
+What is left: markup (HTML/XML) with the LZ chains, and the dictionary selection time on the
+lzma profile.
+
+Work files: `/mnt/IA_LAB/agentes/PArc/dict4/` (round 4) and `/mnt/IA_LAB/agentes/PArc/dict5/`
+(round 5: `cells2.sh` two-step cells, `mkcells.sh`, `ab.sh`, `table.py`, `logs/ab_r5.csv`).
 
 ## Own container format and recovery record (2026-11-26)
 
@@ -1926,8 +1942,9 @@ output has few runs (under 1/8 of the bytes against the fast coder, under 30 % a
 static one) take the adaptive coder, which there costs little more and is 2–13 % smaller.
 The encoder **cuts blocks where order-1 statistics change** (a 1-in-8 sample, integer costs,
 a split must save 1/32 + 6 KB; −7 % on a solid block of many text formats), and with
-`a` uses blocks of 3/4 of the block size at `m1` (half at `m2`..`m4`) and quarter pieces of
-mixed data, which keeps the threads' memory below GRZip's. Blocks are coded and decoded in
+`a` uses blocks of 3/4 of the block size at `m1` (half at `m2`..`m4`), which keeps the threads'
+memory below GRZip's. (Until 2026-12-17 the pieces of a cut block were also cut into quarters
+with `a`: that cost 15–19 % on prose collections and gained nowhere, so it was removed.) Blocks are coded and decoded in
 parallel within the `PARC_THREADS` budget; the pieces of a cut block go to their jobs as slices
 of the buffer (no copies), and the job queue grows past threads + 1 only while the input held by
 the queued jobs stays within 3/2 of what the first queue holds with full blocks; the output does not depend on the threads or the platform

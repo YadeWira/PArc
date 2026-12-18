@@ -807,8 +807,7 @@ The exact model (states, rates, thresholds and tables) is the one in `src/bwt/ql
 The encoder's choices (not needed to decode): `m4` uses the sort transform on blocks of 1 MB or more
 (after the LZP), the BWT otherwise and at the other levels; blocks are cut where order-1 statistics change
 (a solid block of many files becomes pieces of similar data, at least 64 KB); with `a` the
-blocks are at most half the block size at `m2`..`m4` and 3/4 at `m1`, and the pieces of data
-found to be mixed at most 1/4; the LZP is skipped on blocks with few long repeats (estimated
+blocks are at most half the block size at `m2`..`m4` and 3/4 at `m1`; the LZP is skipped on blocks with few long repeats (estimated
 from content-defined samples); a block whose BWT output has few runs is coded
 with the adaptive coder: fewer than 1/8 of its bytes instead of the fast coder (not with `e0`),
 fewer than 30 % instead of the static one (also with `e1`); a block shorter than 64 bytes, or whose coded form
@@ -1052,8 +1051,8 @@ method strings and kept in the stored (canonical) text, but this encoder does no
 decoder needs only the block size (it bounds every stream value).
 
 The encoder's choices depend on the stages after `dict` in the chain (their codec picks one of
-five profiles: `lzma`/`4x4:lzma`, `plz`/`lz4`, `ppmd`, `cm`, `bwt`), never on the thread count or
-the write sizes; nothing of that is in the stream. A coded block larger than N % of the input
+five profiles: `lzma`/`4x4:lzma`, `plz`/`lz4`, `ppmd`, `cm`, `bwt`) and on the block length (blocks
+under 12 MB take lighter dictionaries), never on the thread count or the write sizes; nothing of that is in the stream. A coded block larger than N % of the input
 (N + 15 % with the `ppmd`, `cm` and `bwt` profiles) is stored.
 
 Stream: `U8 version` (3), then blocks until the end of the stream: `VInt Len` (1 ≤ Len ≤
