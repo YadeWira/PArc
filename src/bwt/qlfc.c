@@ -1106,6 +1106,53 @@ INLINE void qlfc_put_run(unsigned char * output, int i, int n, int currentChar, 
     q_memset(output + i, currentChar, (size_t)runSize);
 }
 
+#if defined(QLFC_SSE2)
+/* The decoders keep the first 16 MTF entries in a register (head, entry k = byte k); MTFTable[16..255] stays in
+   memory (its first 16 bytes are stale). The same table as qlfc_mtf_update, without the byte loop's branches and the
+   store-forwarding stalls of byte stores followed by wide loads (2026-12-18: ~10 % of the decoder on images). */
+static const unsigned char ALIGNED(16) qlfc_lt_mask[16][16] =
+{
+#define LTROW(r) { 0 < r ? 255 : 0, 1 < r ? 255 : 0, 2 < r ? 255 : 0, 3 < r ? 255 : 0, 4 < r ? 255 : 0, 5 < r ? 255 : 0, \
+                   6 < r ? 255 : 0, 7 < r ? 255 : 0, 8 < r ? 255 : 0, 9 < r ? 255 : 0, 10 < r ? 255 : 0, 11 < r ? 255 : 0, \
+                   12 < r ? 255 : 0, 13 < r ? 255 : 0, 14 < r ? 255 : 0, 15 < r ? 255 : 0 }
+    LTROW(0), LTROW(1), LTROW(2), LTROW(3), LTROW(4), LTROW(5), LTROW(6), LTROW(7),
+    LTROW(8), LTROW(9), LTROW(10), LTROW(11), LTROW(12), LTROW(13), LTROW(14), LTROW(15)
+#undef LTROW
+};
+static const unsigned char ALIGNED(16) qlfc_eq_mask[16][16] =
+{
+#define EQROW(r) { 0 == r ? 255 : 0, 1 == r ? 255 : 0, 2 == r ? 255 : 0, 3 == r ? 255 : 0, 4 == r ? 255 : 0, 5 == r ? 255 : 0, \
+                   6 == r ? 255 : 0, 7 == r ? 255 : 0, 8 == r ? 255 : 0, 9 == r ? 255 : 0, 10 == r ? 255 : 0, 11 == r ? 255 : 0, \
+                   12 == r ? 255 : 0, 13 == r ? 255 : 0, 14 == r ? 255 : 0, 15 == r ? 255 : 0 }
+    EQROW(0), EQROW(1), EQROW(2), EQROW(3), EQROW(4), EQROW(5), EQROW(6), EQROW(7),
+    EQROW(8), EQROW(9), EQROW(10), EQROW(11), EQROW(12), EQROW(13), EQROW(14), EQROW(15)
+#undef EQROW
+};
+
+/* qlfc_mtf_update(table, rank, head[0]) for 1 <= rank <= 255 */
+INLINE __m128i qlfc_head_update(__m128i head, unsigned char * MTFTable, int rank)
+{
+    if (rank < 16)
+    {
+        __m128i lt = _mm_load_si128((const __m128i *)qlfc_lt_mask[rank]);
+        __m128i eq = _mm_load_si128((const __m128i *)qlfc_eq_mask[rank]);
+        __m128i c  = _mm_unpacklo_epi8(head, head);
+        c = _mm_shuffle_epi32(_mm_shufflelo_epi16(c, 0), 0);
+        __m128i keep = _mm_andnot_si128(_mm_or_si128(lt, eq), head);
+        return _mm_or_si128(_mm_or_si128(_mm_and_si128(_mm_srli_si128(head, 1), lt), _mm_and_si128(c, eq)), keep);
+    }
+    else
+    {
+        int currentChar = _mm_cvtsi128_si32(head) & 0xff;
+        int last = _mm_extract_epi16(head, 7) >> 8;
+        int next = MTFTable[16];
+        for (int r = 16; r < rank; ++r) MTFTable[r] = MTFTable[r + 1];
+        MTFTable[rank] = (unsigned char)currentChar;
+        return _mm_insert_epi16(_mm_srli_si128(head, 1), last | (next << 8), 7);
+    }
+}
+#endif
+
 #define MIX_DEC_UPDATE(bit, PFX)                                                                                        \
     do {                                                                                                                \
         if (bit)                                                                                                        \
@@ -1147,9 +1194,17 @@ static int qlfc_adaptive_decode(const unsigned char * input, const unsigned char
 
     maxRank = qlfc_decode_alphabet(&coder, MTFTable);
 
+#if defined(QLFC_SSE2)
+    __m128i head = _mm_load_si128((const __m128i *)MTFTable);
+#endif
+
     for (int i = 0; i < n;)
     {
+#if defined(QLFC_SSE2)
+        int currentChar = _mm_cvtsi128_si32(head) & 0xff;
+#else
         int currentChar = MTFTable[0];
+#endif
         int history     = rankHistory[currentChar];
         int state       = model_rank_state(contextRank4, contextRun, history);
 
@@ -1252,7 +1307,11 @@ static int qlfc_adaptive_decode(const unsigned char * input, const unsigned char
         }
 
         if (rank > 255) return QLFC_DATA_CORRUPT;
+#if defined(QLFC_SSE2)
+        head = qlfc_head_update(head, MTFTable, rank);
+#else
         qlfc_mtf_update(MTFTable, rank, currentChar);
+#endif
 
         avgRank         =  (avgRank * 124 + rank * 4) >> 7;
         rank            =  rank - 1;
@@ -1656,9 +1715,17 @@ static int qlfc_static_decode(const unsigned char * input, const unsigned char *
 
     maxRank = qlfc_decode_alphabet(&coder, MTFTable);
 
+#if defined(QLFC_SSE2)
+    __m128i head = _mm_load_si128((const __m128i *)MTFTable);
+#endif
+
     for (int i = 0; i < n;)
     {
+#if defined(QLFC_SSE2)
+        int currentChar = _mm_cvtsi128_si32(head) & 0xff;
+#else
         int currentChar = MTFTable[0];
+#endif
         int history     = rankHistory[currentChar];
         int state       = model_rank_state(contextRank4, contextRun, history);
 
@@ -1754,7 +1821,11 @@ static int qlfc_static_decode(const unsigned char * input, const unsigned char *
         }
 
         if (rank > 255) return QLFC_DATA_CORRUPT;
+#if defined(QLFC_SSE2)
+        head = qlfc_head_update(head, MTFTable, rank);
+#else
         qlfc_mtf_update(MTFTable, rank, currentChar);
+#endif
 
         avgRank         =  (avgRank * 124 + rank * 4) >> 7;
         rank            =  rank - 1;
@@ -2205,6 +2276,7 @@ static int qlfc_fast_encode(const unsigned char * RESTRICT input, unsigned char 
     return rc_finish_encoder(&coder);
 }
 
+
 static int qlfc_fast_decode(const unsigned char * input, const unsigned char * inputEnd, unsigned char * output, int n, QlfcStatisticalModel3 * model)
 {
     unsigned char ALIGNED(64) MTFTable[ALPHABET_SIZE];
@@ -2218,10 +2290,18 @@ static int qlfc_fast_decode(const unsigned char * input, const unsigned char * i
 
     qlfc_fast_decode_alphabet(&coder, MTFTable);
 
+#if defined(QLFC_SSE2)
+    __m128i head = _mm_load_si128((const __m128i *)MTFTable);
+#endif
+
     int i = 0;
     while (i < n)
     {
+#if defined(QLFC_SSE2)
+        int currentChar = _mm_cvtsi128_si32(head) & 0xff;
+#else
         int currentChar = MTFTable[0];
+#endif
 
         {
             short * RESTRICT predictor = &model->Rank.Exponent[currentChar][0];
@@ -2267,11 +2347,23 @@ static int qlfc_fast_decode(const unsigned char * input, const unsigned char * i
                 }
 
                 if (rank > 255) return QLFC_DATA_CORRUPT;
+#if defined(QLFC_SSE2)
+                head = qlfc_head_update(head, MTFTable, (int)rank);
+#else
                 qlfc_mtf_update(MTFTable, (int)rank, currentChar);
+#endif
             }
             else
             {
-                MTFTable[0] = MTFTable[1]; MTFTable[1] = (unsigned char)currentChar; PC_UPD(predictor[0], 4, 8016); rcp_decode_bit0(&coder, 13, p);
+#if defined(QLFC_SSE2)
+                {
+                    int w = _mm_cvtsi128_si32(head) & 0xffff;
+                    head = _mm_insert_epi16(head, (w >> 8) | ((w & 0xff) << 8), 0);
+                }
+#else
+                MTFTable[0] = MTFTable[1]; MTFTable[1] = (unsigned char)currentChar;
+#endif
+                PC_UPD(predictor[0], 4, 8016); rcp_decode_bit0(&coder, 13, p);
             }
         }
 

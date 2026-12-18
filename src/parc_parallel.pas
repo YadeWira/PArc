@@ -60,6 +60,10 @@ type
   public
     OutBuf: TBytes;
     OutSize: SizeInt;
+    { Las etapas de decodificación que se crean mientras corre este trabajo (en su hilo) crean
+      sus hilos solo cuando hay fichas libres (TJobPool.Lazy). Para los bloques chicos frente al
+      total de una extracción en paralelo (LazyStagesFor): ya los paraleliza el pool de afuera. }
+    LazyStages: Boolean;
     constructor Create;
     destructor Destroy; override;
     procedure BeforeDestruction; override;   // espera que Run suelte el trabajo
@@ -95,6 +99,7 @@ type
     FNumWorkers, FMaxWorkers: Integer;
     FRunning: LongInt;      // trabajos corriendo en hilos del pool (cada uno con su ficha)
     FShare: Integer;
+    FLazy: Boolean;
     function TakeJob(W: TParallelWorker): TParallelJob;
     function TakeIfPending(Job: TParallelJob): Boolean;
     procedure RunInline(Job: TParallelJob);
@@ -120,6 +125,17 @@ type
     { Hilos que puede planear cada trabajo de este pool para sus pools internos (ThreadShare
       dentro del trabajo); 0 = el presupuesto entero. }
     property Share: Integer read FShare write FShare;
+    { Hilos solo cuando hacen falta: Submit crea un hilo nuevo solo si hay una ficha libre (o
+      si el que encola no tiene ficha). Con todas las fichas ocupadas, un hilo nuevo solo
+      esperaría una (y el que espera el trabajo lo hace él mismo, en línea). Lo usan las etapas
+      de decodificación (TParallelBlockStage) de los bloques chicos de una extracción en
+      paralelo (TParallelJob.LazyStages): con 180 bloques de imágenes y audio (`t` de table -m2
+      con 4 hilos), crear y cerrar un hilo por bloque costaba un 10 % del tiempo (cada hilo
+      nuevo empieza con el heap vacío: mmap y fallos de página; las fichas pasaban por hilos
+      que ya no tenían trabajo; el pool espera que el hilo salga al cerrarse). Un bloque
+      grande sí necesita sus hilos aunque al empezar no haya fichas libres: sin ellos, cuando
+      los chicos terminan, sigue solo (table -m3: +14 %). }
+    property Lazy: Boolean read FLazy write FLazy;
   end;
 
 
@@ -190,6 +206,9 @@ procedure BudgetGive;
 { Hilos que el contexto actual puede planear: el presupuesto entero, o la parte de un trabajo
   de un pool externo (TJobPool.Share). }
 function ThreadShare: Integer;
+{ ¿Un bloque de Size bytes de un total de Total que se decodifican en paralelo es chico (menos
+  que la parte de un hilo)? Entonces sus etapas no necesitan hilos propios (LazyStages). }
+function LazyStagesFor(Size, Total: Int64): Boolean;
 { Hilos para un pool interno con tope Cap: min(Cap, ThreadShare); 0 si el presupuesto es de
   un solo hilo (los trabajos corren en línea, en el hilo que los espera). }
 function PoolWorkers(Cap: Integer): Integer;
@@ -229,6 +248,7 @@ var
 threadvar
   TokenHeld: Boolean;
   CurShare: Integer;       // 0 = BTotal
+  CurLazy: Boolean;        // LazyStages del trabajo que corre en este hilo
   WaitEv: PRTLEvent;       // evento de este hilo para esperar fichas (se crea al primer uso)
 
 function BudgetThreads: Integer;
@@ -416,6 +436,11 @@ begin
   if (Result <= 0) or (Result > BTotal) then Result := BTotal;
 end;
 
+function LazyStagesFor(Size, Total: Int64): Boolean;
+begin
+  Result := (BTotal > 1) and (Size < Total div BTotal);
+end;
+
 function PoolWorkers(Cap: Integer): Integer;
 begin
   if BTotal <= 1 then Exit(0);
@@ -500,7 +525,11 @@ begin
 end;
 
 procedure TParallelJob.Run;
+var
+  OldLazy: Boolean;
 begin
+  OldLazy := CurLazy;
+  CurLazy := LazyStages;
   try
     Process;
   except
@@ -511,6 +540,7 @@ begin
       FErrMsg := E.Message;
     end;
   end;
+  CurLazy := OldLazy;
   InterlockedExchange(FFinished, 1);
   {$IFDEF PARC_RACE_TEST}
   if RaceSleepMs > 0 then Sleep(RaceSleepMs);   // ventana ampliada (tests/test_jobfree.lpr)
@@ -660,8 +690,8 @@ begin
   Inc(FPendCount);
   LeaveCriticalSection(FLock);
   RTLEventSetEvent(FWork);
-  // Un hilo más por trabajo pendiente, hasta el tope
-  if FNumWorkers < FMaxWorkers then
+  // Un hilo más por trabajo pendiente, hasta el tope (Lazy: solo si hay una ficha libre)
+  if (FNumWorkers < FMaxWorkers) and (not FLazy or not TokenHeld or (BAvail > 0)) then
   begin
     FWorkers[FNumWorkers] := TParallelWorker.Create(Self);
     Inc(FNumWorkers);
@@ -749,13 +779,14 @@ begin
 end;
 
 { Espera (como mucho Ms; WAIT_FOREVER = hasta que termine) a que Job termine; True si terminó.
-  Si nadie lo empezó y este hilo tiene ficha (o el pool no tiene hilos), lo ejecuta acá. }
+  Si nadie lo empezó y este hilo tiene ficha (o el pool no tiene hilos: sin hilos, o Lazy y
+  todavía ninguno), lo ejecuta acá. }
 function TJobPool.WaitDone(Job: TParallelJob; Ms: Cardinal): Boolean;
 var
   Had: Boolean;
 begin
   if Job.FFinished <> 0 then Exit(True);
-  if (TokenHeld or (FMaxWorkers = 0)) and TakeIfPending(Job) then
+  if (TokenHeld or (FMaxWorkers = 0) or (FNumWorkers = 0)) and TakeIfPending(Job) then
   begin
     RunInline(Job);
     Exit(True);
@@ -807,6 +838,7 @@ begin
   FBaseJobs := FMaxJobs;
   SetLength(FQueue, FMaxJobs);
   FPool := TJobPool.Create(Threads, FMaxJobs);
+  FPool.Lazy := CurLazy;
 end;
 
 destructor TParallelBlockStage.Destroy;
