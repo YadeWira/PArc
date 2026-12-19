@@ -94,6 +94,44 @@ uses
 const
   COPY_BUF = 1 shl 20;
 
+{ Bytes of one extension in the files of a solid block, on average weighted by bytes (how long
+  the data of one kind runs: sum over extensions of bytes^2 / all bytes). }
+function BlockHomog(const Entries: TWriteEntryArray; const Files: array of Integer): Int64;
+var
+  Exts: TStringList;
+  i, k: Integer;
+  Name, E: string;
+  Tot: Int64;
+  Sum: Double;
+begin
+  Exts := TStringList.Create;
+  try
+    Exts.Sorted := True;
+    Exts.CaseSensitive := True;
+    Tot := 0;
+    for i := 0 to High(Files) do
+      with Entries[Files[i]] do
+      begin
+        if Meta.IsDir or (Meta.Size <= 0) then Continue;
+        Name := StoredName;
+        k := Length(Name);
+        while (k > 0) and not (Name[k] in ['.', '/', '\']) do Dec(k);
+        if (k > 0) and (Name[k] = '.') then E := LowerCase(Copy(Name, k + 1, MaxInt)) else E := '';
+        k := Exts.IndexOf(E);
+        if k < 0 then k := Exts.AddObject(E, TObject(PtrInt(0)));
+        Exts.Objects[k] := TObject(PtrInt(PtrInt(Exts.Objects[k]) + Meta.Size));
+        Inc(Tot, Meta.Size);
+      end;
+    if Tot = 0 then Exit(0);
+    Sum := 0;
+    for k := 0 to Exts.Count - 1 do
+      Sum := Sum + Double(PtrInt(Exts.Objects[k])) * Double(PtrInt(Exts.Objects[k]));
+    Result := Round(Sum / Tot);
+  finally
+    Exts.Free;
+  end;
+end;
+
 type
   { Estado de un archivo ya escrito, en el orden del índice. }
   TDirFile = record
@@ -616,7 +654,7 @@ begin
     if not Entries[G.Files[i]].Meta.IsDir then Inc(Size, Entries[G.Files[i]].Meta.Size);
   // Un bloque viejo que se reempaqueta trae su etapa de cifrado: se saca, y si hay -p se
   // vuelve a cifrar con un nonce de bloque nuevo
-  Result.Method := LimitMethodToSize(WithoutCipher(G.Method), Size);
+  Result.Method := LimitMethodToSize(ResolveAutoPpmd(WithoutCipher(G.Method), BlockHomog(Entries, G.Files), Size), Size);
   EncMethod := Result.Method;
   // -p: cifrado al final de la cadena. La etapa no lleva la clave (está en el caché de
   // parc_crypt), así que la cadena del codificador es la misma que queda en el archivo.
@@ -934,7 +972,8 @@ begin
       if not Entries[AllGroups[i].Files[k]].Meta.IsDir then Inc(Size, Entries[AllGroups[i].Files[k]].Meta.Size);
     if (Size = 0) or IsStoring(AllGroups[i].Method) then Continue;
     // lo que usa de verdad su cadena de codificadores (antes: 8 veces lo del decodificador)
-    Est[n] := EncodeMemEstimate(LimitMethodToSize(WithoutCipher(AllGroups[i].Method), Size), Size);
+    Est[n] := EncodeMemEstimate(LimitMethodToSize(ResolveAutoPpmd(WithoutCipher(AllGroups[i].Method),
+      BlockHomog(Entries, AllGroups[i].Files), Size), Size), Size);
     Inc(n);
   end;
   SetLength(Est, n);

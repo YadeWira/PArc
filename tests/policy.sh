@@ -28,7 +28,7 @@ ck() { if eval "$2"; then pass=$((pass+1)); else fail=$((fail+1)); echo "  FAIL 
 
 echo '-- presets'
 "$T" decode "$ROOT/tests/policy_methods.txt" 1 2 3 4 8 > dec.txt
-ck "decode checksum (same as the replaced code)" '[ "$(md5sum < dec.txt | cut -c1-32)" = 29bffa9ac71138d2a1242fbbd359fefa ]'
+ck "decode checksum (same as the replaced code)" '[ "$(md5sum < dec.txt | cut -c1-32)" = 278f809635382903a1c1939eb94e02ac ]'
 printf '%s\n' 0 1 2 3 4 5 9 x xx 5x ex5 5d 5t 3/\$obj=2b 'lzma/$text=ppmd' 'xlzma:64m' 'eplz:3' '(|x)lzma' 'lzma||ppmd' '5/$text=' > sub.txt
 "$T" decode sub.txt 1 4 > sub.out
 cat > sub.exp <<'EOF'
@@ -40,24 +40,24 @@ cat > sub.exp <<'EOF'
 [2] c4 => {=orep:96m:l256:r512+exe+4x4:plz:3} {$obj=orep:96m:l256:r512+4x4:plz:3} {$text=bwt:m4:h20:a:e1} {$wav=tta:m1} {$bmp=mm+bwt:m1:l2048:a:e0} {$compressed=orep:96m:l256:r512+4x4:plz:1}
 [3] c1 => {=orep:96m:l512+exe+delta+lzma:96m:fast:32:mc6:lc4:pb1:h256m} {$obj=orep:96m:l512+delta+lzma:96m:fast:32:mc6:lc4:pb1:h256m} {$text=dict:p:64m:85%+bwt:m1:8m:32:h20:a} {$bmp=mm+bwt:m1:l2048:a:e0} {$compressed=orep:96m:l512+plz:2} {$wav=tta}
 [3] c4 => {=orep:96m:l512+exe+delta+4x4:lzma:24mb:normal:20:mc5:lc5:pb1:h64m} {$obj=orep:96m:l512+delta+4x4:lzma:24mb:normal:20:mc5:lc5:pb1:h64m} {$text=bwt:m2:h20:a} {$bmp=mm+bwt:m1:l2048:a:e0} {$compressed=orep:96m:l512+4x4:plz:1} {$wav=tta}
-[4] c1 => {=orep:96m:l512+exe+delta+lzma:96m:normal:20:mc8:lc5:pb1:h256m} {$obj=orep:96m:l512+delta+lzma:96m:normal:20:mc8:lc5:pb1:h256m} {$text=dict:p:64m:80%+lzp:64m:65:d1m:s16:h20:90%+ppmd:8:192m} {$compressed=orep:96m:l512+plz:3} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
+[4] c1 => {=orep:96m:l512+exe+delta+lzma:96m:normal:20:mc8:lc5:pb1:h256m} {$obj=orep:96m:l512+delta+lzma:96m:normal:20:mc8:lc5:pb1:h256m} {$text=dict:p:64m:80%+lzp:64m:105:d1m:s32:h22:92%+ppmd:8:192m:a} {$compressed=orep:96m:l512+plz:3} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
 [4] c4 => {=orep:96m:l512+exe+delta+4x4:lzma:24mb:normal:20:mc6:lc5:pb1} {$obj=orep:96m:l512+delta+4x4:lzma:24mb:normal:20:mc6:lc5:pb1} {$text=bwt:m1:h20:a} {$compressed=orep:96m:l512+4x4:plz:3} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
-[5] c1 => {=orep:96m:l512+exe+delta+lzma:96m:normal:32:bt4:mc8:lc4:pb1} {$obj=orep:96m:l512+delta+lzma:96m:normal:32:bt4:mc8:lc4:pb1} {$text=dict:p:64m:80%+lzp:80m:105:d1m:s32:h22:92%+ppmd:13:192m} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
-[5] c4 => {=orep:96m:l512+exe+delta+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$obj=orep:96m:l512+delta+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$text=dict:p:64m:80%+lzp:64m:65:d1m:s32:h22:90%+4x4:b7mb:ppmd:12:192m} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
-[9] c1 => {=orep:2040m:l512+exe+delta+lzma:254m:max} {$obj=orep:2040m:l512+delta+lzma:254m:max} {$text=dict:p:128m:75%:l8192:m800:s250+lzp:160m:145:d1m:s32:h23:90%+ppmd:18:512m} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
-[9] c4 => {=orep:2040m:l512+exe+delta+lzma:254m:max} {$obj=orep:2040m:l512+delta+lzma:254m:max} {$text=dict:p:128m:75%:l8192:m800:s250+lzp:160m:145:d1m:s32:h23:90%+ppmd:18:512m} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
-[x] c1 => {=orep:2040m:l512+exe+delta+lzma:254m:max} {$obj=orep:2040m:l512+delta+lzma:254m:max} {$text=dict:p:128m:75%:l8192:m800:s250+lzp:160m:145:d1m:s32:h23:90%+ppmd:18:512m} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
-[x] c4 => {=orep:2040m:l512+exe+delta+lzma:254m:max} {$obj=orep:2040m:l512+delta+lzma:254m:max} {$text=dict:p:128m:75%:l8192:m800:s250+lzp:160m:145:d1m:s32:h23:90%+ppmd:18:512m} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
+[5] c1 => {=orep:96m:l512+exe+delta+lzma:96m:normal:32:bt4:mc8:lc4:pb1} {$obj=orep:96m:l512+delta+lzma:96m:normal:32:bt4:mc8:lc4:pb1} {$text=dict:p:64m:80%+lzp:80m:105:d1m:s32:h22:92%+ppmd:13:192m:a} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
+[5] c4 => {=orep:96m:l512+exe+delta+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$obj=orep:96m:l512+delta+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$text=dict:p:64m:80%+lzp:80m:105:d1m:s32:h22:92%+4x4:b7mb:ppmd:12:192m:a} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
+[9] c1 => {=orep:2040m:l512+exe+delta+lzma:254m:max} {$obj=orep:2040m:l512+delta+lzma:254m:max} {$text=dict:p:128m:75%:l8192:m800:s250+lzp:160m:145:d1m:s32:h23:90%+ppmd:18:512m:a} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
+[9] c4 => {=orep:2040m:l512+exe+delta+lzma:254m:max} {$obj=orep:2040m:l512+delta+lzma:254m:max} {$text=dict:p:128m:75%:l8192:m800:s250+lzp:160m:145:d1m:s32:h23:90%+ppmd:18:512m:a} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
+[x] c1 => {=orep:2040m:l512+exe+delta+lzma:254m:max} {$obj=orep:2040m:l512+delta+lzma:254m:max} {$text=dict:p:128m:75%:l8192:m800:s250+lzp:160m:145:d1m:s32:h23:90%+ppmd:18:512m:a} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
+[x] c4 => {=orep:2040m:l512+exe+delta+lzma:254m:max} {$obj=orep:2040m:l512+delta+lzma:254m:max} {$text=dict:p:128m:75%:l8192:m800:s250+lzp:160m:145:d1m:s32:h23:90%+ppmd:18:512m:a} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
 [xx] c1 => {=orep:2040m:l512+exe+delta+lzma:254m:max} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0} {$text=dict:p:128m:75%:l8192:m800:s250+lzp:160m:145:d1m:s32:h23:90%+cm} {$binary=orep:64m:l512:a1+exe+delta+cm} {$obj=orep:64m:l512:a1+exe+delta+cm}
 [xx] c4 => {=orep:2040m:l512+exe+delta+lzma:254m:max} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0} {$text=dict:p:128m:75%:l8192:m800:s250+lzp:160m:145:d1m:s32:h23:90%+cm} {$binary=orep:64m:l512:a1+exe+delta+cm} {$obj=orep:64m:l512:a1+exe+delta+cm}
 [5x] c1 => {=exe+delta+lzma:96m:normal:32:bt4:mc8:lc4:pb1} {$obj=delta+lzma:96m:normal:32:bt4:mc8:lc4:pb1} {$text=dict:128m:75%+lzma:96m:normal:32:bt4:mc8:lc4:pb1} {$wav=tta:m1} {$bmp=mm+lzma:96m:normal:32:bt4:mc8:lc4:pb1}
 [5x] c4 => {=exe+delta+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$obj=delta+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$text=dict:128m:75%+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$wav=tta:m1} {$bmp=mm+4x4:lzma:24mb:normal:32:bt4:mc8:lc4}
-[ex5] c1 => {=orep:96m:l512+exe+delta+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$obj=orep:96m:l512+delta+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$text=dict:p:64m:80%+lzp:64m:65:d1m:s32:h22:90%+4x4:b7mb:ppmd:12:192m} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
-[ex5] c4 => {=orep:96m:l512+exe+delta+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$obj=orep:96m:l512+delta+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$text=dict:p:64m:80%+lzp:64m:65:d1m:s32:h22:90%+4x4:b7mb:ppmd:12:192m} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
+[ex5] c1 => {=orep:96m:l512+exe+delta+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$obj=orep:96m:l512+delta+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$text=dict:p:64m:80%+lzp:80m:105:d1m:s32:h22:92%+4x4:b7mb:ppmd:12:192m:a} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
+[ex5] c4 => {=orep:96m:l512+exe+delta+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$obj=orep:96m:l512+delta+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$text=dict:p:64m:80%+lzp:80m:105:d1m:s32:h22:92%+4x4:b7mb:ppmd:12:192m:a} {$wav=tta} {$bmp=mm+bwt:m1:l2048:a:e0}
 [5d] c1 => {=orep:96m:l512+exe+delta+lzma:96m:normal:32:bt4:mc8:lc4:pb1} {$obj=orep:96m:l512+delta+lzma:96m:normal:32:bt4:mc8:lc4:pb1} {$text=dict+orep:96m:l512+delta+lzma:96m:normal:32:bt4:mc8:lc4:pb1} {$wav=tta:m1} {$bmp=mm+lzma:96m:normal:32:bt4:mc8:lc4:pb1}
 [5d] c4 => {=orep:96m:l512+exe+delta+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$obj=orep:96m:l512+delta+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$text=dict+orep:96m:l512+delta+4x4:lzma:24mb:normal:32:bt4:mc8:lc4} {$wav=tta:m1} {$bmp=mm+4x4:lzma:24mb:normal:32:bt4:mc8:lc4}
-[5t] c1 => {=dict:p:64m:80%+lzp:80m:105:d1m:s32:h22:92%+ppmd:13:192m}
-[5t] c4 => {=dict:p:64m:80%+lzp:64m:65:d1m:s32:h22:90%+4x4:b7mb:ppmd:12:192m}
+[5t] c1 => {=dict:p:64m:80%+lzp:80m:105:d1m:s32:h22:92%+ppmd:13:192m:a}
+[5t] c4 => {=dict:p:64m:80%+lzp:80m:105:d1m:s32:h22:92%+4x4:b7mb:ppmd:12:192m:a}
 [3/$obj=2b] c1 => {=orep:96m:l512+exe+delta+lzma:96m:fast:32:mc6:lc4:pb1:h256m} {$text=dict:p:64m:85%+bwt:m1:8m:32:h20:a} {$bmp=mm+bwt:m1:l2048:a:e0} {$compressed=orep:96m:l512+plz:2} {$wav=tta} {$obj=orep:96m:l256:r512+delta+plz:4}
 [3/$obj=2b] c4 => {=orep:96m:l512+exe+delta+4x4:lzma:24mb:normal:20:mc5:lc5:pb1:h64m} {$text=bwt:m2:h20:a} {$bmp=mm+bwt:m1:l2048:a:e0} {$compressed=orep:96m:l512+4x4:plz:1} {$wav=tta} {$obj=orep:96m:l256:r512+4x4:plz:3}
 [lzma/$text=ppmd] c1 => {=lzma} {$text=ppmd}
@@ -206,6 +206,23 @@ rm -f oj.parc; PARC_THREADS=4 "$PARC" a oj.parc oj/t.bin '-m(lzma:1mb:normal|4x4
 ck "fits the window: lzma" '"$PARC" lb oj.parc | grep "  data" | grep -v "orig=0 " | grep -q " lzma:"'
 rm -f oj.parc; PARC_THREADS=4 "$PARC" a oj.parc oj '-m(lzma:1mb:normal|4x4:lzma:256kb:normal)' >/dev/null 2>&1
 ck "bigger than the window: 4x4" '"$PARC" lb oj.parc | grep "  data" | grep -v "orig=0 " | grep -q " 4x4:lzma:" && "$PARC" t oj.parc >/dev/null 2>&1'
+# ppmd:<order>:<mem>:a (the -m4..-m9 text chains): the model follows how long one kind of data
+# runs in the block (bytes per extension, weighted): many small files of different kinds get
+# the smallest model (16 MB); a block that one or two kinds dominate (one big text file, two
+# extensions) keeps the preset's memory; three kinds of equal weight count as a mix
+mkdir -p pmix pone p3 p2
+for i in $(seq 1 40); do head -c $((i * 9000)) text | tail -c 9000 > pmix/f$i.e$i; done
+for i in $(seq 1 40); do cat text; done | head -c 4000000 > pone/big.txt
+ppmdof() { "$PARC" lb "$1" 2>/dev/null | grep -o 'ppmd:[0-9]*:[0-9a-z]*' | head -1; }
+for k in 1 2 3; do head -c $((k * 1300000)) pone/big.txt | tail -c 1300000 > p3/k$k.e$k; done
+cp p3/k1.e1 p2/k1.e1; cp p3/k2.e2 p2/k2.e2; cat p3/k3.e3 p3/k3.e3 > p2/k3.e1
+for c in "pmix 4 ppmd:8:16mb" "pone 4 ppmd:8:192mb" "pone 5 ppmd:13:192mb" "pone 6 ppmd:18:512mb" "pmix 9 ppmd:18:16mb" \
+         "p3 4 ppmd:8:16mb" "p3 6 ppmd:18:23mb" "p2 4 ppmd:8:192mb"; do
+  read -r dir lv exp <<< "$c"
+  rm -f a.parc; rm -rf out
+  PARC_THREADS=1 "$PARC" a a.parc "$dir" -m$lv -y >/dev/null 2>&1 && "$PARC" x a.parc -dpout -y >/dev/null 2>&1
+  ck "-m$lv $dir: $exp and round trip" '[ "$(ppmdof a.parc)" = "$exp" ] && diff -r "$dir" "out/$dir" >/dev/null 2>&1'
+done
 out=$("$PARC" --print-config 2>&1)
 ck "--print-config sections" 'echo "$out" | grep -q "^\[Compression methods\]" && echo "$out" | grep -q "^\[Presets\]" && echo "$out" | grep -q "^\[File groups\]"'
 
