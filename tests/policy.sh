@@ -192,12 +192,16 @@ for L in 1 2 3 5 9 x 5x ex3 3d; do
 done
 # ppmd:<order>:<mem>:a (the -m4..-m9 text chains): the model follows how long one kind of data
 # runs in the block (bytes per extension, weighted): many small files of different kinds get
-# the smallest model (16 MB), one big text file <order> * its size (up to the preset's memory)
-mkdir -p pmix pone
+# the smallest model (16 MB); a block that one or two kinds dominate (one big text file, two
+# extensions) keeps the preset's memory; three kinds of equal weight count as a mix
+mkdir -p pmix pone p3 p2
 for i in $(seq 1 40); do head -c $((i * 9000)) text | tail -c 9000 > pmix/f$i.e$i; done
 for i in $(seq 1 40); do cat text; done | head -c 4000000 > pone/big.txt
 ppmdof() { "$PARC" lb "$1" 2>/dev/null | grep -o 'ppmd:[0-9]*:[0-9a-z]*' | head -1; }
-for c in "pmix 4 ppmd:8:16mb" "pone 4 ppmd:8:31mb" "pone 5 ppmd:13:50mb" "pone 6 ppmd:18:69mb" "pmix 9 ppmd:18:16mb"; do
+for k in 1 2 3; do head -c $((k * 1300000)) pone/big.txt | tail -c 1300000 > p3/k$k.e$k; done
+cp p3/k1.e1 p2/k1.e1; cp p3/k2.e2 p2/k2.e2; cat p3/k3.e3 p3/k3.e3 > p2/k3.e1
+for c in "pmix 4 ppmd:8:16mb" "pone 4 ppmd:8:192mb" "pone 5 ppmd:13:192mb" "pone 6 ppmd:18:512mb" "pmix 9 ppmd:18:16mb" \
+         "p3 4 ppmd:8:16mb" "p3 6 ppmd:18:23mb" "p2 4 ppmd:8:192mb"; do
   read -r dir lv exp <<< "$c"
   rm -f a.parc; rm -rf out
   PARC_THREADS=1 "$PARC" a a.parc "$dir" -m$lv -y >/dev/null 2>&1 && "$PARC" x a.parc -dpout -y >/dev/null 2>&1

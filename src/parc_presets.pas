@@ -129,11 +129,12 @@ const
     (Name: 'Nxt'; Lo: 5; Hi: 9; Group: ''; Chain: 'dict:128m:75%+Nbinary'; MtAt: 0; MtChain: ''),
     (Name: 'Ntx'; Lo: 1; Hi: 9; Group: ''; Chain: 'Nxt'; MtAt: 0; MtChain: ''),
     // text, best ratio (slower decompression)
-    // ppmd:<order>:<mem>:a: the model memory follows the block (parc_canon.ResolveAutoPpmd):
-    // <order> * the bytes one extension holds on average, 16 MB to <mem>. A block of many
-    // kinds of text gets a small model that restarts often and follows each new kind (text set
-    // -m4 -1.3 %, -m5 -0.8 %, -m6..-mx -0.8 % against 192/512 MB); one big text keeps the big
-    // model
+    // ppmd:<order>:<mem>:a: the model memory follows the block (parc_canon.ResolveAutoPpmd).
+    // A mix of kinds (bytes / bytes one extension holds on average >= 3) gets <order> * that
+    // average, 16 MB to <mem>: a small model that restarts often and follows each new kind
+    // (text set -m4 -1.3 %, -m5 -0.8 %, -m6..-mx -0.8 % against 192/512 MB). A block that one
+    // or two kinds dominate (one big text, a 10 MB XML) keeps <mem>: there a restart in the
+    // middle of one kind costs 1-2 %
     (Name: 'Nt'; Lo: 1; Hi: 1; Group: ''; Chain: 'Nb'; MtAt: 0; MtChain: ''),
     (Name: 'Nt'; Lo: 2; Hi: 2; Group: ''; Chain: 'bwt:m4:8m:32:h18:a:e1'; MtAt: 2; MtChain: 'exNt'),
     (Name: 'Nt'; Lo: 3; Hi: 3; Group: ''; Chain: 'dict:p:64m:85%+bwt:m1:8m:32:h20:a'; MtAt: 2; MtChain: 'exNt'),

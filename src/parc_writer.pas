@@ -654,7 +654,7 @@ begin
     if not Entries[G.Files[i]].Meta.IsDir then Inc(Size, Entries[G.Files[i]].Meta.Size);
   // Un bloque viejo que se reempaqueta trae su etapa de cifrado: se saca, y si hay -p se
   // vuelve a cifrar con un nonce de bloque nuevo
-  Result.Method := LimitMethodToSize(ResolveAutoPpmd(WithoutCipher(G.Method), BlockHomog(Entries, G.Files)), Size);
+  Result.Method := LimitMethodToSize(ResolveAutoPpmd(WithoutCipher(G.Method), BlockHomog(Entries, G.Files), Size), Size);
   EncMethod := Result.Method;
   // -p: cifrado al final de la cadena. La etapa no lleva la clave (está en el caché de
   // parc_crypt), así que la cadena del codificador es la misma que queda en el archivo.
@@ -973,7 +973,7 @@ begin
     if (Size = 0) or IsStoring(AllGroups[i].Method) then Continue;
     // lo que usa de verdad su cadena de codificadores (antes: 8 veces lo del decodificador)
     Est[n] := EncodeMemEstimate(LimitMethodToSize(ResolveAutoPpmd(WithoutCipher(AllGroups[i].Method),
-      BlockHomog(Entries, AllGroups[i].Files)), Size), Size);
+      BlockHomog(Entries, AllGroups[i].Files), Size), Size), Size);
     Inc(n);
   end;
   SetLength(Est, n);

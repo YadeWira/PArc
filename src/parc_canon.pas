@@ -28,10 +28,12 @@ interface
 function LimitAndCanonize(const Method: string; BlockSize: Int64): string;
 
 { Method with the model memory of each ppmd stage marked 'a' (ppmd:<order>:<mem>:a, also
-  inside 4x4) set for a solid block whose files of one extension hold Homog bytes on average
-  (weighted by bytes): <order> * Homog, at least 16 MB and at most <mem>; the mark is dropped.
+  inside 4x4) set for a solid block of Total bytes whose files of one extension hold Homog bytes
+  on average (weighted by bytes). A mix of kinds (Total >= 3 * Homog: about three or more
+  extensions of similar weight) gets <order> * Homog, at least 16 MB and at most <mem>; a block
+  that one kind dominates (one file, or one or two extensions) keeps <mem>. The mark is dropped.
   Other stages and ppmd without the mark stay as written. }
-function ResolveAutoPpmd(const Method: string; Homog: Int64): string;
+function ResolveAutoPpmd(const Method: string; Homog, Total: Int64): string;
 
 { A canonical stage shrunk so that its encoder uses at most about MemLim bytes. cm, srep and
   the filters do not change. }
@@ -61,6 +63,7 @@ const
   LZMA_MAX_32 = 2 * GB;       // lzma encoder memory in a 32-bit process
   T4X4_MAX_JOBS = 16;   // as parc_encoders (jobs in flight)
   PPMD_AUTO_MIN = 16 * MB;   // smallest model of ResolveAutoPpmd
+  PPMD_AUTO_MIX = 3;         // ResolveAutoPpmd: Total / Homog (kinds of equal weight) of a mix
 
 { ------------------------------------------------------------------------------------------ }
 { Text helpers                                                                               }
@@ -392,7 +395,7 @@ begin
   end;
 end;
 
-function ResolveAutoPpmd(const Method: string; Homog: Int64): string;
+function ResolveAutoPpmd(const Method: string; Homog, Total: Int64): string;
 var
   St: string;
   T: TStringArray;
@@ -414,8 +417,15 @@ begin
     if (j <= High(T)) and (Auto > 0) then
     begin
       P := ParsePpmdParams(Copy(T, j, MaxInt));
-      M := Int64(P.Order) * Homog;
-      if M < PPMD_AUTO_MIN then M := PPMD_AUTO_MIN;
+      // a mix (Total >= PPMD_AUTO_MIX * Homog): a model sized for one run of one kind, which
+      // restarts often and follows each new kind; otherwise the model of the preset
+      if Total >= PPMD_AUTO_MIX * Homog then
+      begin
+        M := Int64(P.Order) * Homog;
+        if M < PPMD_AUTO_MIN then M := PPMD_AUTO_MIN;
+      end
+      else
+        M := P.Mem;
       M := (M + MB - 1) div MB * MB;
       if M < Int64(P.Mem) then P.Mem := M;
       Stage := '';
