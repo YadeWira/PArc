@@ -22,7 +22,21 @@ const
   VhashNhBytes = 4096;
   VhashNhWords = VhashNhBytes div 8; { 512 }
 
+type
+  TVhashContext = record
+    Aes: TAes256Context;
+    NHKey: array[0..VhashNhWords + 1] of QWord;
+    PolyKey: array[0..3] of QWord;
+    L3Key: array[0..3] of QWord;
+    PolyTmp: array[0..3] of QWord;
+    Ready: Boolean;   { set by the first Vhash128Keyed; start with False }
+  end;
+
 function Vhash128(const Key: TBytes; const Data: TBytes;
+  Offset, Len: SizeUInt; out Tag: TBytes): Boolean;
+{ the same with the key schedule kept in Ctx between calls: Key is read only
+  while Ctx.Ready is False, so a Ctx serves one key }
+function Vhash128Keyed(var Ctx: TVhashContext; const Key, Data: TBytes;
   Offset, Len: SizeUInt; out Tag: TBytes): Boolean;
 
 implementation
@@ -33,15 +47,6 @@ const
   M63: QWord   = QWord($7FFFFFFFFFFFFFFF);
   M64: QWord   = QWord($FFFFFFFFFFFFFFFF);
   MPoly: QWord = QWord($1FFFFFFF1FFFFFFF);
-
-type
-  TVhashContext = record
-    Aes: TAes256Context;
-    NHKey: array[0..VhashNhWords + 1] of QWord;
-    PolyKey: array[0..3] of QWord;
-    L3Key: array[0..3] of QWord;
-    PolyTmp: array[0..3] of QWord;
-  end;
 
 function GetU64LE(const Data: TBytes; Off: SizeUInt): QWord; inline;
 begin
@@ -125,7 +130,12 @@ begin
 end;
 
 {$ifndef OSREP_NO_NATIVE}
-{$L osrep_vhash_nh.o}
+{$if defined(CPUX86_64) and defined(LINUX)}{$L osrep_vhash_nh-linux-x86_64.o}
+{$elseif defined(CPUI386) and defined(LINUX)}{$L osrep_vhash_nh-linux-x86.o}
+{$elseif defined(CPUAARCH64) and defined(LINUX)}{$L osrep_vhash_nh-linux-arm64.o}
+{$elseif defined(CPUX86_64) and defined(WINDOWS)}{$L osrep_vhash_nh-win64.o}
+{$elseif defined(CPUI386) and defined(WINDOWS)}{$L osrep_vhash_nh-win32.o}
+{$else}{$L osrep_vhash_nh.o}{$endif}
 procedure OsrepVhashNh2(M: PByte; K: PQWord; NW: LongWord; OutR: PQWord);
   cdecl; external name 'osrep_vhash_nh2';
 
@@ -317,6 +327,14 @@ function Vhash128(const Key: TBytes; const Data: TBytes;
   Offset, Len: SizeUInt; out Tag: TBytes): Boolean;
 var
   Ctx: TVhashContext;
+begin
+  Ctx.Ready := False;
+  Result := Vhash128Keyed(Ctx, Key, Data, Offset, Len, Tag);
+end;
+
+function Vhash128Keyed(var Ctx: TVhashContext; const Key, Data: TBytes;
+  Offset, Len: SizeUInt; out Tag: TBytes): Boolean;
+var
   FullBlocks, Remaining: SizeUInt;
   Moff: SizeUInt;
   CH, CL, CH2, CL2, RH, RL, RH2, RL2: QWord;
@@ -325,11 +343,12 @@ var
   I: Integer;
 begin
   SetLength(Tag, 16);
-  try
+  if not Ctx.Ready then
+  begin
+    if Length(Key) <> 32 then
+      Exit(False);
     VhashSetKey(Ctx, Key);
-  except
-    Result := False;
-    Exit;
+    Ctx.Ready := True;
   end;
 
   Moff := Offset;

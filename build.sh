@@ -24,9 +24,14 @@ corep() {
   $cc $COREPFLAGS $extra "$@" -c src/orep/orep_core.c -o "$out/units/orep_core.o"
   # OSREP -m6 (src/osrep, `srep`): las opciones de su README (-O3 -fno-builtin
   # -fno-stack-protector) y las de arriba para que no llame a libc; los objetos precompilados
-  # del tarball no se usan (ver src/osrep/VERSION)
+  # del tarball no se usan (ver src/osrep/VERSION). Desde OSREP 0.1 las units enlazan
+  # osrep_lr-<target>.o en linux-x86_64/x86/arm64 y win64/win32, y osrep_lr.o en lo demás (macOS)
+  case "$out" in
+    */linux64) osfx=-linux-x86_64 ;; */linux32) osfx=-linux-x86 ;; */linuxarm64) osfx=-linux-arm64 ;;
+    */win64) osfx=-win64 ;; */win32) osfx=-win32 ;; *) osfx= ;;
+  esac
   for f in osrep_lr osrep_match osrep_vhash_nh osrep_crc_native; do
-    $cc -O3 -fno-builtin -ffreestanding -fno-stack-protector -w $extra "$@" -c src/osrep/$f.c -o "$out/units/$f.o"
+    $cc -O3 -fno-builtin -ffreestanding -fno-stack-protector -w $extra "$@" -c src/osrep/$f.c -o "$out/units/$f$osfx.o"
   done
   # the C core of `bwt` (libsais + QLFC, src/bwt/bwt_core.c), same rules: no libc
   $cc -O3 -fno-builtin -ffreestanding -fno-stack-protector -w $extra "$@" -c src/bwt/bwt_core.c -o "$out/units/bwt_core.o"

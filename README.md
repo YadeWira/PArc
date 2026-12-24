@@ -192,7 +192,7 @@ kept as observable behaviour only. Inventory:
 | `bwt` | own code + libsais 2.12.2 (unchanged) + libbsc 3.4.1's QLFC coder and sort transform (translated to C) | MIT + Apache-2.0 (notices in `src/bwt/`) |
 | `lzma`, `exe` (BCJ), `ppmd` | LZMA SDK (Igor Pavlov) with own match finder and parser | public domain + MIT |
 | `lz4` encoder | LZ4 (Yann Collet), translated | BSD-2 (notice in `src/parc_lz4enc.pas`) |
-| `orep` (long-range stage), `srep` (OSREP -m6) | OREP / OSREP 0.0.18 by osrep, vendored in `src/orep/`, `src/osrep/` | MIT |
+| `orep` (long-range stage), `srep` (OSREP -m6) | OREP / OSREP 0.2.1 by osrep, vendored in `src/orep/`, `src/osrep/` | MIT |
 
 The FreeArc 0.67 sources that `reference/` held are in git history (commit `de4a3d8` and
 earlier).

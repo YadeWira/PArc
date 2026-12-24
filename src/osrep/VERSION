@@ -1,16 +1,17 @@
-OSREP 0.0.18, embeddable -m6 API (osrep_m6.pas), stream format .osr v7 (frozen) — MIT,
+OSREP 0.2.1, embeddable -m6 API (osrep_m6.pas), stream format .osr v7 (frozen) — MIT,
 Copyright (c) 2026 Yade E. Bravo; written by osrep. Used by PArc as the `srep` method.
 
-Source: https://github.com/YadeWira/omega-srep, branch osrep, tag v0.0.18
-        (commit da1e692b353b044dd3c3c8d565431ca1289e12b9), release asset osrep-unit-0.0.18.tar.gz
-        (sha256 9353150e5db470436e2051d247d9bffacfed56681d1ed72c862789d783cc73b3).
+Source: https://github.com/YadeWira/omega-srep, branch osrep, tag v0.2.1
+        (commit 58077d993a34365e2e1067b3588e5f12b310b53b), release asset osrep-unit-0.2.1.tar.gz
+        (sha256 70edc6e2e7ba0037cb01a0fa4972d35feb5d661971c1d7d4ee401a3af7734cef).
 
-Files copied unchanged from osrep-unit-0.0.18.tar.gz:
+Files copied unchanged from osrep-unit-0.2.1.tar.gz:
   osrep_m6.pas         the API (encode/decode memory to memory, bounds, memory)
   osrep_encoder.pas    the encoder (-m6 = the long-range finder of osrep_lr.c)
   osrep_decoder.pas    the .osr decoder
   osrep_format.pas     the container (header, table, blocks)
   osrep_crc.pas        CRC-32C
+  osrep_tempfile.pas   temporary files of the decoder (needed since 0.1.2)
   osrep_vhash.pas      VHASH-128 (the optional digest; PArc writes no digest)
   osrep_aes.pas        AES (used by the VHASH key schedule)
   osrep_lr.c           native -m6 long-range finder          (freestanding C, no libc)
@@ -21,10 +22,14 @@ Files copied unchanged from osrep-unit-0.0.18.tar.gz:
   LICENSE              MIT
   osrep-m6-api.md      docs/osrep-m6-api.md of the tag (Spanish; not in the tarball)
 
-No change was needed: the units link the objects with plain {$L osrep_*.o}, which FPC finds
-on the object path. The prebuilt objects of the tarball (obj/<target>/*.o; there is none for
-darwin) are not vendored: build.sh compiles the four C files for every target with the
-compiler of that target (README flags -O3 -fno-builtin -fno-stack-protector, plus
--ffreestanding and, with gcc, -fno-tree-loop-distribute-patterns, so no libc call is
-generated). -dOSREP_NO_NATIVE uses the Pascal reference instead (same bytes; tests/srep.sh
-checks it). Do not edit these files: update them from a new OSREP release.
+Not vendored, because the -m6 API does not use them: osrep_cli.pas, osrep_dedup.pas and
+osrep_cdc.c (the command line and the -dup/-m1/-m2 methods).
+
+No change was needed. The units link osrep_*-<target>.o on linux-x86_64, linux-x86, linux-arm64,
+win64 and win32, and plain osrep_*.o elsewhere (macOS); build.sh names its objects that way.
+The prebuilt objects of the tarball are not vendored: build.sh compiles the four C files for
+every target with the compiler of that target (README flags -O3 -fno-builtin
+-fno-stack-protector, plus -ffreestanding and, with gcc, -fno-tree-loop-distribute-patterns,
+so no libc call is generated). -dOSREP_NO_NATIVE uses the Pascal reference instead (same
+bytes; tests/srep.sh checks it). PArc passes Threads = 1 (src/parc_osrep.pas). Do not edit
+these files: update them from a new OSREP release.

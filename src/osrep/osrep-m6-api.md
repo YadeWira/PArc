@@ -1,11 +1,12 @@
 # API embebible de `-m6` (`osrep_m6.pas`)
 
 **Desde 0.0.16 (2026-11-26).** Para programas que llevan OSREP adentro, como
-PArc (reemplazo de su etapa `srep`, GPL). Es `-m6` (formato `.osr` v7,
-congelado) de memoria a memoria, en una unidad Pascal con los fuentes en C
+PArc (reemplazo de su etapa `srep`, GPL). Este documento describe la 0.2.1.
+Es `-m6` (formato `.osr` v7, congelado) de memoria a memoria, en una unidad Pascal con los fuentes en C
 que se pueden copiar a otro repo, como `src/orep`. No reemplaza a
-`libosrep` (la `.so` con ABI de C de `docs/osrep-library.md`, que escribe
-v6): es otra puerta al mismo encoder y decoder.
+`libosrep` (la librería con ABI de C de `docs/osrep-library.md`): es otra
+puerta al mismo encoder y decoder. Esta unidad solo lee y escribe v7; un
+stream v6 da `OSREP_M6_E_VERSION`.
 
 ## Uso
 
@@ -39,8 +40,51 @@ R := OsrepM6Decode(Stream, StreamLen, Out, Orig);   { Out de Orig bytes exactos 
 | `MinLen` | 512 | 32..65536 | match más corto. 512 delante de lzma/zstd/plz; 64 delante de un LZ sin modelo; 32 sin backend |
 | `Align` | 16 | 1..4096 | los largos son múltiplos de `Align`: 16 no corre la posición módulo 16 que modela lzma; 1 sin backend |
 | `BlockSize` | 8 MiB | 64 KiB..256 MiB | bloque de literales del stream; no cambia los matches |
-| `Threads` | 1 | ≥ 0 | presupuesto de hilos: la búsqueda corre en el hilo que llama y no crea otros |
+| `Threads` | 1 | ≥ 0 | hilos de la búsqueda al comprimir (hasta 0.1.0 se ignoraba): 1 no crea ninguno, 0 es uno por CPU hasta 8, máximo 64. El stream es el mismo con cualquier valor. En Unix el programa necesita `cthreads`; sin él sigue en el hilo que llama. Descomprimir usa uno |
 | `Digest` | no | | VHASH-128 por bloque. Sin él quedan los CRC-32C de la tabla y de cada bloque |
+| `ShortLen` | 0 | 0, 32..`MinLen` | 0 = no. También toma repeticiones desde este largo si su origen está a más de `Window` bytes en los literales. Decide el tamaño del índice en lugar de `MinLen` |
+| `RepLen` | 0 | 0, ≥ 16 | 0 = no. Después de una coincidencia, repeticiones de este largo a la misma distancia |
+| `ShortAlign` | 1 | 1..4096 | `Align` para las dos anteriores |
+| `Window` | 0 | | alcance del backend, en bytes, para `ShortLen` |
+
+Los cuatro últimos son de 0.2.0 y los llena
+**`OsrepM6ParamsFor(P, obXz | obZstd | obZpaq)`**: lo mismo que `--for` del CLI.
+Un programa que llena el registro a mano, sin `OsrepM6ParamsDefault`, tiene que
+ponerlos en 0.
+
+```pascal
+OsrepM6ParamsFor(P, obXz);
+P.Window := DictSize;      { el diccionario real de lzma, si no es 64 MiB }
+P.ShortLen := 128;         { menos memoria y menos CPU; ahorra menos }
+```
+
+## Progreso y cancelación (0.2.1)
+
+En `osrep_format`:
+
+```pascal
+procedure MiProgreso(User: Pointer; Pass, Passes: LongWord; Done, Total: QWord);
+function MiCancelar(User: Pointer): LongInt;   { distinto de 0: cancelar }
+
+OsrepSetHooks(@MiProgreso, @MiCancelar, @MiEstado);   { cualquiera puede ser nil }
+R := OsrepM6Encode(...);        { OSREP_M6_E_CANCELLED = 7 si se canceló }
+OsrepClearHooks;
+```
+
+- Son del hilo que los pone, y se llaman solo en ese hilo, aunque `Threads`
+  sea mayor que 1. No deben lanzar excepciones ni cambian el stream.
+- `-m6` comprime en 3 pasadas (con una entrada muy chica, solo se avisa de la
+  última) y descomprime en 1. En cada pasada `Done` no retrocede y termina en
+  `Total`.
+- Si se cancela, la salida queda a medias: hay que descartarla.
+- También valen para los métodos v6 y para `OsrepRunArgs`, que devuelve 7.
+
+## Ejecutables estáticos en Linux
+
+Con Free Pascal 3.2.2, un ejecutable estático falla ("Access violation") en
+cuanto arranca un hilo: `cthreads` carga la biblioteca de hilos con `dlopen`.
+Compila con **`-dOSREP_NO_THREADS`** (0.2.1): todo corre en el hilo que llama y
+los streams son los mismos (`tests/static_linux.sh`).
 
 ## Memoria
 
@@ -53,24 +97,35 @@ Aparte de la entrada y la salida:
   match, contada en su peor caso, `SrcLen/MinLen`, y con el crecimiento por
   duplicación) y dos trozos de 256 KiB en curso (desde 0.0.18: las
   posiciones que vale la pena buscar, 16 bytes cada una; en el peor caso
-  todas, ~25 MB). Medido con
-  6,5 GiB y `-l512`: pico de 416 MB anónimos contra una cota de 1.353 MB;
+  todas, ~25 MB; con `Threads` > 1, por cada hilo). Medido el 2026-11-26
+  (0.0.16, un hilo, antes de los cambios de 0.0.18) con 6,5 GiB y `-l512`: pico de 416 MB anónimos contra una cota de 1.353 MB;
   con 300 MB, 26 contra 73 MB.
 - **Decoder: `OsrepM6DecMem`**, ~1 MiB: cuatro cursores de 64 KiB sobre el
   stream. Escribe en el búfer de salida y copia las fuentes de los matches de
   ahí mismo, así que no guarda páginas ni bloques. Con digest, más un bloque.
-  Medido: 1 MB con 6,5 GiB.
+  Medido (0.0.16): 1 MB con 6,5 GiB.
+
+Con `OsrepM6ParamsFor` el índice crece: una entrada cada 16 bytes con `obXz` y
+`obZstd`, y cada 32 con `obZpaq`. La cota de `OsrepM6EncMem` cuenta la lista de
+coincidencias en su peor caso, que con `RepLen` = 16 son 4,5 veces la entrada;
+lo que se usa de verdad está lejos de eso.
 
 ## Archivos para copiar
 
 `scripts/build_osrep_unit.sh` arma `osrep-unit-<ver>.tar.gz`:
 
 - `src/pascal/`: `osrep_m6`, `osrep_encoder`, `osrep_decoder`,
-  `osrep_format`, `osrep_crc`, `osrep_vhash`, `osrep_aes`;
+  `osrep_format`, `osrep_tempfile` (desde 0.1.2), `osrep_crc`,
+  `osrep_vhash`, `osrep_aes`; y para la línea de comandos como función,
+  `osrep_cli` y `osrep_dedup`;
 - `src/c/`: `osrep_lr.c`, `osrep_match.c`, `osrep_vhash_nh.c`,
-  `osrep_crc_native.c` (no llaman a la libc);
-- `obj/<target>/`: esos cuatro objetos para linux-x86_64, linux-x86,
-  linux-arm64, win64 y win32;
+  `osrep_crc_native.c` y, solo para `osrep_cli`, `osrep_cdc.c` (no llaman a
+  la libc);
+- `obj/`: esos cinco objetos con el target en el nombre
+  (`osrep_lr-win64.o`), para linux-x86_64, linux-x86, linux-arm64, win64 y
+  win32. Las unidades del paquete eligen el suyo al compilar, así que basta
+  un `-Fo<pkg>/obj` (desde 0.0.22). `obj/<target>/` tiene los mismos con el
+  nombre simple. Para otro target hay que compilar `src/c`;
 - `LICENSE` (MIT), `VERSION`, `README.md`.
 
 Con `-dOSREP_NO_NATIVE` todo es Pascal y no hace falta ningún objeto: mismos
@@ -78,7 +133,9 @@ streams, más lento.
 
 ## Pruebas
 
-- `tests/osrep_m6.sh` (también en el CI de macOS):
+Los conteos son los de 0.0.16 (2026-11-26); 0.1.1 sumó pruebas de `Threads`.
+
+- `tests/osrep_m6.sh`:
   - `tests/osrep_m6_test.lpr self` con el build nativo y el de referencia
     (150.108 checks): ida y vuelta de 5 juegos de parámetros × 4 tipos de
     entrada × 6 tamaños, la cota, búfer de salida corto, búfer de decodificar

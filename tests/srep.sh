@@ -28,7 +28,7 @@ check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 
 # Objetos de C que hacen falta para enlazar (los del build de este parc)
 OBJ=$(dirname "$PARC")/units
-[ -f "$OBJ/osrep_lr.o" ] || { echo "falta $OBJ/osrep_lr.o: ./build.sh"; exit 2; }
+ls "$OBJ"/osrep_lr*.o >/dev/null 2>&1 || { echo "falta $OBJ/osrep_lr*.o: ./build.sh"; exit 2; }
 U="-Fu$ROOT/src -Fu$ROOT/src/orep -Fu$ROOT/src/osrep -Fu$ROOT/src/bwt -Fu$ROOT/src/cm -Fu$ROOT/src/tta"
 for v in nat pas; do
   d=""; [ $v = pas ] && d=-dOSREP_NO_NATIVE
